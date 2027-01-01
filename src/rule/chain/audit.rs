@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Prove bottom-up twice. The second pass resolves actual branch words
 //! and uses only the summaries established in that same image.
 use super::{machine::Summary, *};

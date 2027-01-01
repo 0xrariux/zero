@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Independent checks for this application. The compiler does not know the protocol."""
 import hashlib
 import json

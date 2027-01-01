@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Run the Linux consumer with its audited Zero functions in a diskless QEMU guest."""
 import hashlib
 import json

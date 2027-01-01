@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Check local documentation, examples and test helpers without network access."""
 from pathlib import Path
 import ast

@@ -42,3 +42,22 @@ For multiple objects use [the sensor](../examples/rules/sensor.rs) and
 and reopens their definitions in the consumer. `macos` selects a native
 Mach-O run. The [Linux demo](embedded.md) uses static ELF64 instead. Rust
 owns the surrounding application and all interactions with its environment.
+
+## What goes into your program
+
+The assembler builds each object from instructions emitted for the source
+function. The compiler does not link a Zero runtime or the verifier into
+that object. The bare metal example links four objects built from the
+project's own Zero examples, including its entry code. The Linux demo
+also links the example Rust consumer and its Rust and musl dependencies.
+
+For a single Mach-O leaf, `emit-object` also writes a separate Rust file.
+It copies declarations and wrapper code from the compiler's
+[binding template](../src/rule/emit.rs). The example caller includes that
+file at compile time. The sensor instead declares the functions directly.
+
+Zero's examples and template are distributed under `GPL-3.0-only`.
+Review any covered code you copy or incorporate before distribution.
+Zero grants no linking exception. For an independently written microkernel
+or firmware, choose a license for your own code and document any shared
+code and its terms separately.

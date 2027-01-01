@@ -1,7 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-only
 [package]
 name = "zero"
 version = "0.16.0-alpha.1"
 edition = "2024"
+license = "GPL-3.0-only"
 publish = false
 description = "A low-level language and machine-code verifier for small AArch64 functions"
 

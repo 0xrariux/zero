@@ -28,8 +28,12 @@ A configured job still needs a successful run. Timings are outside CI.
 
 ## Dependencies and licensing
 
-The owner has yet to select a project license. Please wait for that decision
-before submitting code. The source distribution includes the Cargo lockfile.
+Zero's original code, including its examples, is licensed under the
+GNU General Public License, version 3 only (`GPL-3.0-only`). See [COPYING](COPYING).
+Only contribute material you have the right to distribute under these terms.
+Preserve third-party notices and identify any additional dependencies.
+
+The source distribution includes the Cargo lockfile.
 It references Serde, serde_json and RustCrypto's sha2, each available under
 MIT or Apache-2.0. Use `cargo metadata --locked --format-version 1` to inspect
 the versions and license expressions for the full dependency graph. No crate

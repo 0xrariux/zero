@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
 # Fetch a separate test dependency. Never execute an unverified download.
 set -eu
 mkdir -p target

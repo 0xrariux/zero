@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Positional contract. Each side is the mathematical sum of up to
 //! 64 unsigned terms and therefore strictly below 2^70.
 use super::bdd::{Bdd, Bit, Proof, Word, boolean};

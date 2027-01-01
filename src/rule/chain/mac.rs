@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Apple relocatable objects have no symbol sizes. This profile requires
 //! one external definition at zero, one executable section and CALL26 sites.
 use super::*;

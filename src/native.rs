@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Host helpers. No Rust runtime is linked into a Zero object.
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};

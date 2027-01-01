@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Shared ROBDDs interleave parameters from low to high bits.
 //! Hitting a resource limit aborts the proof.
 use sha2::{Digest, Sha256};

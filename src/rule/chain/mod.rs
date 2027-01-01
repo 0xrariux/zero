@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Explicit, closed sets of Zero translation units. The host chooses how
 //! to link the emitted objects. Reopen every object when auditing an image.
 mod audit;

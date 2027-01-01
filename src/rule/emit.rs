@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Free each register after its last read. A64 reads before writing,
 //! so the destination can reuse a dying operand without a spill.
 use crate::source::rule::{Op::*, Rel, Rule};

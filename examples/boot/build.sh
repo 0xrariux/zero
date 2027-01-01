@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
 # Build one ELF. Both the verifier and the evidence collector run on the host.
 set -eu
 Z=${ZERO:-"$PWD/target/release/zero"}

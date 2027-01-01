@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Three interpretations with a shared variable ordering. The verifier
 //! uses neither the emitter’s register plan nor its assembly listing.
 use super::{

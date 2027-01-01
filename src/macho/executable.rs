@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Read a thin MH_EXECUTE directly. Addresses precede the uniform
 //! slide applied by dyld at load time.
 use super::{Body, bytes, string, wide, word};

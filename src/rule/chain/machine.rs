@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Relational proof by symbolic traces. Slot 0..arity denotes inputs,
 //! arity+i denotes the (arbitrary) X0 returned by the i-th verified call.
 //! Equality of traces includes the order and absence of calls on each arm.

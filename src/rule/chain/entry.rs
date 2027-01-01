@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Fixed machine profile. Addresses are independently checked in the linker's
 //! absolute symbols, in the decoded instructions and by the QEMU harness.
 use super::*;

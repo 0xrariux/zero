@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Imported functions expose only positional u64 arguments and a u64 result.
 //! A binding is a strict call. Only one of the two tail expressions runs.
 pub(crate) mod entry;

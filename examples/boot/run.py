@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Noninteractive ARM64 system tests. No expected result is placed in guest memory."""
 import hashlib
 import json

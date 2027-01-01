@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Decode little-endian words directly. Only volatile general-purpose
 //! registers are writable. RET LR is the only permitted transfer.
 use super::bdd::{Bdd, Bit, Proof, Word, boolean, constant};

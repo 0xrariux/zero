@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Standalone scalar expressions. The same proof rules apply
 //! to a leaf in a larger graph and to a leaf tested on its own.
 mod bdd;

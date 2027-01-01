@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
 # The Linux demo uses either an isolated QEMU guest or a native Linux arm64 runner.
 set -eu
 mode=${1:-emulated}

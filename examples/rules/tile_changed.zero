@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 @no_stack
 @max_instructions(20)
 export fn tile_changed(score: u64, threshold: u64) -> u64 {

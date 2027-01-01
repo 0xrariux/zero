@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* A single RX load. Reserved ranges have no file contents or zero fills. */
 ENTRY(_start)
 PHDRS { code PT_LOAD FLAGS(5); }

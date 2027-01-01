@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Strict little-endian arm64 MH_OBJECT reader. Since nlist_64 lacks
 //! symbol sizes, require unambiguous external boundaries.
 use std::collections::BTreeMap;

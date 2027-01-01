@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Single non-returning root. All values are SSA u64 in private stack slots.
 //! Only values known to fit in a byte can reach the UART data register.
 use super::{Atom, Call, Parser, Reader, lex};

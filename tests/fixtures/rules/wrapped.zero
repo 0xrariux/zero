@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 @no_stack
 @max_instructions(16)
 export fn range_fits(offset: u64, length: u64, capacity: u64) -> u64 {

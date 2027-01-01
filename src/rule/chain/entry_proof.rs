@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Translation validation of the entry, independent of the assembly emitter.
 //! Match each typed operation with decoded fields, including every transfer.
 //! Stack slots are single-assignment. Nothing live across BL lives in a GPR.

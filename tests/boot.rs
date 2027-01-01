@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 use serde_json::Value;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use serde_json::json;

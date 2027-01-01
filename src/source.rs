@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Lexer and shared parser for scalar code, direct calls and entry programs.
 use std::collections::HashMap;
 pub(crate) mod chain;

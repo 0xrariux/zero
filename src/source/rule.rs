@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Typed, pure scalar expressions. Each value refers only to earlier
 //! values in the expression graph.
 use super::{Contracts, Id, MAX_DEPTH, Parser, lex};

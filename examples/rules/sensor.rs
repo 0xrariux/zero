@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Host application for macOS or static Linux/musl. Excluded from the bare metal link.
 
 unsafe extern "C" {

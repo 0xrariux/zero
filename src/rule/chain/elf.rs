@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Narrow ELF64 little-endian AArch64 reader. No native casts, no loader.
 //! ET_REL is a single translation unit. ET_EXEC is statically linked.
 //! The bare profile additionally accounts for the complete RX segment.

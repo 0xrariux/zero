@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Build with scripts/try.sh on Apple silicon.
 pub mod tile {
     include!(env!("ZERO_BINDING"));

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Verify the executed consumer using independent text fixtures and runtime addresses."""
 from pathlib import Path
 import hashlib

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 //! Direct calls use a fixed frame. Every argument and strict result has
 //! a private slot, so a call can invalidate every volatile register.
 use super::{Code, Result, Target, Unit};

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Faults are read only as data. Never pass a modified copy to QEMU."""
 import hashlib
 import json
