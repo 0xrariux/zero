@@ -1,0 +1,68 @@
+import fn range_fits(u64, u64, u64) -> u64
+import fn tile_changed(u64, u64) -> u64
+import fn sample_event(u64, u64, u64, u64) -> u64
+
+entry fn _start() -> never {
+    init_stack()
+    let level = current_el()
+    require_eq(level, 1)
+
+    // The test record contains four little-endian u64 words.
+    let offset = load64(0)
+    let capacity = load64(8)
+    let score = load64(16)
+    let threshold = load64(24)
+
+    let range = range_fits(offset, 8, capacity)
+    let tile = tile_changed(score, threshold)
+    let event = sample_event(offset, capacity, score, threshold)
+    let r = add8(range, 48)
+    let t = add8(tile, 48)
+    let e = add8(event, 48)
+
+    // PL011 at 24 MHz. Disable, wait for idle, mask interrupts,
+    // set the divisors, select 8N1 with FIFO off, enable TX and UART.
+    write32(48, 0)
+    wait_clear32(24, 3, 4096)
+    write32(56, 0)
+    write32(36, 13)
+    write32(40, 1)
+    write32(44, 96)
+    write32(48, 257)
+
+    // ZERO followed by the three digits and END. Check TXFF for each byte.
+    wait_clear32(24, 5, 4096)
+    write32(0, 90)
+    wait_clear32(24, 5, 4096)
+    write32(0, 69)
+    wait_clear32(24, 5, 4096)
+    write32(0, 82)
+    wait_clear32(24, 5, 4096)
+    write32(0, 79)
+    wait_clear32(24, 5, 4096)
+    write32(0, 32)
+    wait_clear32(24, 5, 4096)
+    write32(0, r)
+    wait_clear32(24, 5, 4096)
+    write32(0, 32)
+    wait_clear32(24, 5, 4096)
+    write32(0, t)
+    wait_clear32(24, 5, 4096)
+    write32(0, 32)
+    wait_clear32(24, 5, 4096)
+    write32(0, e)
+    wait_clear32(24, 5, 4096)
+    write32(0, 32)
+    wait_clear32(24, 5, 4096)
+    write32(0, 69)
+    wait_clear32(24, 5, 4096)
+    write32(0, 78)
+    wait_clear32(24, 5, 4096)
+    write32(0, 68)
+    wait_clear32(24, 5, 4096)
+    write32(0, 10)
+    wait_clear32(24, 3, 4096)
+    halt(0)
+} on_error {
+    halt(1)
+}

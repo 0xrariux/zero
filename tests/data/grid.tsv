@@ -1,0 +1,14 @@
+frame	N	delta	active	high	low	armed	alert
+1	0	0	0	0	1	true	false
+2	7	255	7	0	2	true	false
+3	8	19	0	0	3	true	false
+4	8	20	8	1	0	true	false
+5	8	21	8	2	0	true	false
+6	8	20	8	3	0	false	true
+7	8	20	8	4	0	false	false
+8	0	0	0	0	1	false	false
+9	0	0	0	0	2	false	false
+10	0	0	0	0	3	true	false
+11	8	32	8	1	0	true	false
+12	8	32	8	2	0	true	false
+13	8	32	8	3	0	false	true

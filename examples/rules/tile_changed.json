@@ -1,0 +1,9 @@
+{
+  "inputs": ["value", "minimum"],
+  "all": [
+    {"left": [1], "op": "<=", "right": ["minimum"]},
+    {"left": ["value"], "op": ">=", "right": ["minimum"]},
+    {"left": ["value"], "op": "<", "right": [65281]}
+  ],
+  "probes": [[65280, 65280], [5120, 5120], [1, 0]]
+}

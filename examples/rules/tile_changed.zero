@@ -1,0 +1,5 @@
+@no_stack
+@max_instructions(20)
+export fn tile_changed(score: u64, threshold: u64) -> u64 {
+    return if 0 < threshold && threshold <= score && score <= 65280 { 1 } else { 0 }
+}

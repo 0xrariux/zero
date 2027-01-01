@@ -1,0 +1,8 @@
+import fn range_fits(u64, u64, u64) -> u64
+import fn tile_changed(u64, u64) -> u64
+
+@max_instructions(32)
+export fn sample_event(offset: u64, capacity: u64, score: u64, threshold: u64) -> u64 {
+    let fits = range_fits(offset, 8, capacity)
+    return if fits == 1 { tile_changed(score, threshold) } else { 0 }
+}

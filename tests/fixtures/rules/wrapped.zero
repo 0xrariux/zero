@@ -1,0 +1,5 @@
+@no_stack
+@max_instructions(16)
+export fn range_fits(offset: u64, length: u64, capacity: u64) -> u64 {
+    return if offset + length <= capacity { 1 } else { 0 }
+}
