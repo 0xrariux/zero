@@ -12,6 +12,11 @@ esac
 cargo build --locked --release --bin zero
 if test "$mode" = full || test "$mode" = emulated; then
     KERNEL="${KERNEL:-$(sh scripts/kernel.sh)}"
+    # The module driver launches the guest from its evidence directory.
+    case "$KERNEL" in
+        /*) ;;
+        *) KERNEL="$PWD/$KERNEL" ;;
+    esac
     export KERNEL
 fi
 if test "$mode" = full; then
