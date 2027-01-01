@@ -1,115 +1,87 @@
-# Zero · 0.16.0-alpha.1
+<p align="center">
+  <img src="assets/brand/zero.png" width="96" alt="">
+</p>
 
-Zero is a very low-level language for writing small ARM64 functions you can
-call from Rust or use in a bare metal program. Give a yes-or-no function
-a contract and Zero can verify the instructions in the **linked executable**
-for every possible input. If you wrote `<` where you meant `<=`, the
-verifier can show you the exact inputs that expose the mistake.
+# Zero
 
-## Try a threshold check
+Zero is a very low-level language for systems programmers who write small
+native ARM64 functions and call them from Rust. You describe what a function
+may read, write and return, then check the instructions in the linked
+executable against that contract. For a copy routine, Zero can catch a
+forbidden write even if the routine restores the original byte before returning.
 
-Should a sensor flag an image tile when its score **equals** the threshold?
-Run the same rule twice, first at the threshold and then one point below it.
+## Copy eight bytes at offset 56
 
-### Build the command-line tool once
+Keep the buffer the same size and reduce the caller's write permission by
+one byte. Will the copy still fit?
 
-Start in the repository root with Rust and Cargo 1.100.0. Keep Cargo's
-default `target` directory. The interpreter needs no ARM64 hardware or
-emulator. The `--locked` flag uses the dependency versions in `Cargo.lock`.
-
-```sh
-cargo build --locked --release
-```
-
-### Run the rule
-
-Imagine scoring two 16 × 16 tiles by summing the absolute differences
-between corresponding 8-bit pixels. The highest possible score is
-256 × 255 = 65,280. [`tile_changed`](examples/rules/tile_changed.zero)
-takes a precomputed score followed by the threshold.
-
-```sh
-target/release/zero run examples/rules/tile_changed.zero 65280 65280
-target/release/zero run examples/rules/tile_changed.zero 65279 65280
-```
-
-The function returns `1` (changed) at the threshold and `0` (unchanged)
-one point below it. The interpreter prints the two values in order.
-
-```text
-1
-0
-```
-
-Both commands exit with status `0`. The status tells you whether the
-interpreter ran successfully.
-
-Here is the entire function. It rejects a zero threshold and scores above
-the maximum. The two annotations forbid stack use and cap the function at
-20 instructions, including the return.
+Here is [`copy_checked.zero`](examples/regions/copy_checked.zero). The `64`
+in the function caps the number of bytes per copy. The `grant` tells the
+function which bytes the caller allows it to write.
 
 ```zero
 // SPDX-License-Identifier: GPL-3.0-only
-@no_stack
-@max_instructions(20)
-export fn tile_changed(score: u64, threshold: u64) -> u64 {
-    return if 0 < threshold && threshold <= score && score <= 65280 { 1 } else { 0 }
+region fn copy_checked(src: bytes, dst: grant, offset: u64, n: u64) -> u64 {
+    return copy_checked(src, dst, offset, n, 64) else 0
 }
 ```
 
-## Catch an off-by-one error in native code
+### Run the example
 
-The [contract](examples/rules/tile_changed.json) states the rule independently.
-The answer must be `1` exactly when the threshold is positive and the
-score lies between the threshold and 65,280 inclusive. Zero can check
-every pair of unsigned 64-bit inputs, including values a sensor should
-never produce.
+Start in the repository root with a POSIX shell and Rust and Cargo 1.100.0.
+Keep Cargo's default `target` directory. The [script](scripts/copy.sh)
+builds Zero on first use and may download the locked dependencies. The
+interpreter runs on your development machine without ARM64 hardware or QEMU.
 
-On an Apple silicon Mac with Xcode Command Line Tools and Python 3.11 or
-newer, run the native check from the same directory.
+Pass the eight source bytes as 16 lowercase hex digits. Each destination
+byte starts at `a5`.
 
 ```sh
-sh scripts/try.sh
+sh scripts/copy.sh 0011223380feff00
 ```
 
-The script checks the object file, links it into a [Rust caller](examples/rules/call.rs)
-and checks the linked instructions. When the caller runs, it prints this line.
+The script prints the write grant, the function's return value and the
+eight destination bytes after each call.
 
 ```text
-Rust called tile_changed(65280, 65280) and got 1
+64 bytes  1  0011223380feff00
+63 bytes  0  a5a5a5a5a5a5a5a5
+0 bytes   0  a5a5a5a5a5a5a5a5
+absent    0  a5a5a5a5a5a5a5a5
 ```
 
-Next the script changes `threshold <= score` to `threshold < score` in a
-copy. The compiler faithfully translates that edit. The original contract
-catches the lost equality case.
+The first two calls differ only in the grant's width. The copy needs bytes
+56 through 63. A 63-byte grant ends at byte 62, so the function returns
+`0` and leaves the whole buffer unchanged. The script checks all 128 bytes
+after each call. It exits with status `0` when every result matches,
+including the expected refusals.
 
-```text
-Rejected strict comparison at (65280, 65280) · got 0, contract requires 1
-```
+Try changing the last input byte from `00` to `01`. Only the first row's
+destination changes, to `0011223380feff01`.
 
-The failed audit is expected, so the script exits successfully. Open
-`refusal.json` in the directory it prints to inspect the counterexample.
-The script never runs the altered object as native code.
+## What does the audit add?
 
-## Where Zero fits
+The interpreter shows the final state. To check **which bytes the ARM64
+instructions can touch** on each modeled path, [audit the linked copy](docs/regions.md).
+The guide shows how a write followed by a restore fails that check.
 
-- **Calling native code from Rust.** Keep application state in Rust and
-  [verify a small decision](docs/rust.md), such as whether a byte range
-  fits in a buffer even when adding its offset and length would overflow.
-- **Booting without an OS.** [Start a bare metal program in QEMU](docs/system.md)
-  and check eight serial replies from one ELF written entirely in Zero.
-- **Testing an embedded application.** [Run the ARM64 Linux consumer](docs/embedded.md)
-  and see how Rust turns Zero's decisions into alerts on synthetic frames.
+Use Zero for small routines with precise rules. For example, a Rust
+packet parser can pass a header to a Zero decoder and grant write access
+to just one field in an output buffer. The caller must report real
+buffer lengths and keep inputs stable. The audit covers the selected
+ARM64 code. The surrounding application and operating system remain
+outside the [proof](docs/trust.md).
 
-This alpha supports [scalar expressions and direct calls](docs/language.md)
-plus a small set of boot operations. The [audit](docs/trust.md) covers the
-selected Zero functions and, in the bare metal demo, the entire executable
-segment. Rust, Linux and QEMU remain outside the proof.
+## Next steps
 
-See the [tested targets](docs/targets.md) and [ELF64 guide](docs/elf.md).
-A full microkernel, a physical Raspberry Pi 5 deployment, camera capture
-and MQTT are future work. The [earlier SIMD measurements](docs/performance.md)
-describe a separate experiment.
+- [Define a binary record](docs/views.md) and catch a missing final byte.
+- [Write a copy routine](docs/regions.md) that can modify only part of a buffer.
+- [Swap a copy loop at link time](docs/modules.md) and reuse both caller objects.
+- [Call Zero from Rust](docs/rust.md) on Apple silicon.
+- [Choose a native or emulated target](docs/targets.md) and check its prerequisites.
+
+See [the language reference](docs/language.md) and
+[what changed in 0.19.0-alpha.2](docs/alpha-2.md).
 
 ## Contributing
 

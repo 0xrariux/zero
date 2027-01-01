@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-only
+struct SpanTicket size 24 align 8 little {
+    limit: u32 @4
+    lane: u16 @20
+    count: u16 @0
+    origin: u64 @8
+}
+import fn range_fits(u64, u64, u64) -> u64
+
+export fn check_span(packet: bytes) -> u64 {
+    return if let t = read(SpanTicket, packet) {
+        if t.lane == 37 {
+            range_fits(t.origin, t.count, t.limit)
+        } else { 0 }
+    } else { 2 }
+}

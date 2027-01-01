@@ -80,6 +80,46 @@ impl Decoder<'_> {
     }
 }
 
+fn policy(d: &mut Decoder<'_>, error: u64, guards: &mut Vec<u64>) -> Result<Value> {
+    d.constant(12, entry::INPUT)?;
+    let mut edges = vec![];
+    for i in 0..6 {
+        d.exact(
+            "LDR bounded policy metadata",
+            0xf9400180 | (i << 10) | (i + 1),
+        )?;
+    }
+    let mut check = |d: &mut Decoder<'_>, rule: &str| -> Result<()> {
+        guards.push(d.addr());
+        edges.push(json!({"pc":d.addr(),"reason":rule}));
+        d.branch("B.HI invalid policy", 0x54000008, 19, error)
+    };
+    d.exact("CMP available, #32", 0xf100803f)?;
+    check(d, "descriptor extent")?;
+    d.exact("CMP grant, #1", 0xf10004df)?;
+    check(d, "presence")?;
+    d.constant(9, 128)?;
+    for (r, base, len) in [
+        (2, "source start", "source length"),
+        (4, "destination start", "destination length"),
+    ] {
+        d.exact("CMP start, arena size", 0xeb09001f | (r << 5))?;
+        check(d, base)?;
+        d.exact("SUB remaining, size, start", 0xcb00012a | (r << 16))?;
+        d.exact("CMP length, remaining", 0xeb0a001f | ((r + 1) << 5))?;
+        check(d, len)?;
+    }
+    d.exact("ADD X0, metadata, #48", 0x9100c180)?;
+    d.exact("ADD X11, metadata, #96", 0x9101818b)?;
+    d.exact("ADD X2, arena, source offset", 0x8b020162)?;
+    d.exact("ADD X4, arena, destination offset", 0x8b040164)?;
+    let b = entry::INPUT;
+    Ok(json!({"metadata":[b,b+48],"descriptor":[b+48,b+80],
+        "guards":[[b+80,b+96],[b+224,b+240]],"arena":[b+96,b+224],
+        "failure_edges":edges,"error":error,"authorization":"independent trusted loader policy",
+        "bounds":"both windows in arena, GRANT iff word 5 == 1, descriptor disjoint"}))
+}
+
 pub(super) fn prove(
     e: &Entry,
     body: &Body,
@@ -133,7 +173,7 @@ pub(super) fn prove(
             }
             Op::Load(off) => {
                 ensure(
-                    *off <= 24 && off.is_multiple_of(8),
+                    *off <= (if e.views.is_empty() { 24 } else { 8 }) && off.is_multiple_of(8),
                     "read outside input record",
                 )?;
                 d.constant(12, entry::INPUT)?;
@@ -141,7 +181,17 @@ pub(super) fn prove(
                     "LDR X0, [X12, input offset]",
                     0xf9400180 | ((*off as u32 / 8) << 10),
                 )?;
-                effects = json!({"read64_le":entry::INPUT+*off as u64});
+                effects = json!({"read64_le":entry::INPUT+*off as u64,"region":if e.views.is_empty(){"input"}else{"metadata"}});
+            }
+            Op::Choose8(a, choices) => {
+                d.value(9, *a)?;
+                d.constant(0, choices[0].into())?;
+                for (i, &v) in choices.iter().enumerate().skip(1) {
+                    d.constant(10, v.into())?;
+                    d.exact("CMP X9, choice", 0xf100013f | ((i as u32) << 10))?;
+                    d.exact("CSEL X0, X10, X0, EQ", 0x9a800140)?;
+                }
+                effects = json!({"input":a,"bytes":choices,"default":choices[0]});
             }
             Op::Add8(a, n) => {
                 d.value(0, *a)?;
@@ -151,8 +201,22 @@ pub(super) fn prove(
             Op::Call(c) => {
                 let sp = final_sp.ok_or("BL before SP setup")?;
                 ensure(sp.is_multiple_of(16), "misaligned SP at BL")?;
+                if e.region.as_ref() == Some(&c.name) {
+                    ensure(c.args.is_empty(), "policy has no user-supplied arguments")?;
+                    effects = policy(&mut d, error, &mut guards)?;
+                }
+                let view = e.views.contains(&c.name);
                 for (i, &a) in c.args.iter().enumerate() {
-                    d.value(i as u32, a)?
+                    d.value(i as u32 + u32::from(view), a)?
+                }
+                if view {
+                    d.exact("CMP X1, #48", 0xf100c03f)?;
+                    guards.push(d.addr());
+                    let guard_pc = d.addr();
+                    d.branch("B.HI error", 0x54000008, 19, error)?;
+                    d.constant(0, entry::INPUT + 16)?;
+                    effects = json!({"base":entry::INPUT+16,"available":c.args[0],
+                        "limit_exclusive":entry::INPUT+64,"unsigned_max":48,"guard_pc":guard_pc,"over_limit":error});
                 }
                 let at = d.addr();
                 let off = d.offset;
@@ -267,9 +331,9 @@ pub(super) fn prove(
         "sp_set_at":sp_set,"sp":final_sp,"frame":e.frame(),"max_stack":max_stack,
         "lowest_sp":entry::TOP-max_stack as u64,"sites":sites,"steps":spans,"words":d.words,
         "failure_edges":guards,"failure_target":error,"terminals":terminals,"max_status_reads":max_reads,
-        "data":"read-only input, initialized stack slots, whitelisted ordered MMIO",
+        "data":if e.region.is_some() {"read-only metadata and descriptor, controlled arena stores, private stack, PL011"}else{"read-only input, initialized stack slots, whitelisted ordered MMIO"},
         "call_clobbers":["X0..X17","NZCV","LR"],"simd":false,
-        "termination":"finite computation under returning MMIO and scalar calls, then intentional WFI loop",
+        "termination":"finite computation under returning MMIO and verified calls, then intentional WFI loop",
         "outside":["MMIO response and hardware correctness","interrupts","loader and observed output"]}),
         max_stack,
     ))

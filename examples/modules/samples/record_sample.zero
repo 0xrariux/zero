@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+region fn record_sample(sample: bytes, destination: grant) -> u64 {
+    let s = validate(check_sample, sample)
+    return call copy_checked(bytes_of(s.score), destination, s.offset, 8, 64) else 3
+}

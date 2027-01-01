@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Host application for macOS or static Linux/musl. Excluded from the bare metal link.
 
+mod transition;
+
 unsafe extern "C" {
     fn range_fits(offset: u64, length: u64, capacity: u64) -> u64;
     fn tile_changed(score: u64, threshold: u64) -> u64;
@@ -126,8 +128,7 @@ fn sensor() {
     let mut grid = [0u64; 4096];
     let capacity = std::mem::size_of_val(&grid) as u64;
     assert_eq!(capacity, 32768);
-    let mut armed = true;
-    let (mut high, mut low) = (0, 0);
+    let mut tracker = transition::Tracker::new();
     let mut alerts = vec![];
     for (i, (n, delta)) in frames.into_iter().enumerate() {
         grid.fill(0);
@@ -138,22 +139,11 @@ fn sensor() {
             assert_eq!(e, u64::from(k < n && delta >= 20));
             active += e;
         }
-        let mut alert = false;
-        if active >= 8 {
-            high += 1;
-            low = 0;
-            if armed && high == 3 {
-                alerts.push(i + 1);
-                armed = false;
-                alert = true;
-            }
-        } else {
-            low += 1;
-            high = 0;
-            if low == 3 {
-                armed = true
-            }
+        let alert = tracker.advance(active);
+        if alert {
+            alerts.push(i + 1);
         }
+        let transition::Tracker { high, low, armed } = tracker;
         println!(
             "GRID\t{}\t{n}\t{delta}\t{active}\t{high}\t{low}\t{armed}\t{alert}",
             i + 1

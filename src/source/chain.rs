@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Imported functions expose only positional u64 arguments and a u64 result.
+//! Scalar calls use positional u64 values. Only an entry can supply a bytes view.
 //! A binding is a strict call. Only one of the two tail expressions runs.
 pub(crate) mod entry;
+pub(crate) mod region;
+pub(crate) mod view;
 use super::{Parser, lex};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -144,6 +146,12 @@ impl<'a> Reader<'a> {
         Ok(e)
     }
     fn imports(&mut self) -> Result<(), String> {
+        self.read_imports(None)
+    }
+    fn read_imports(
+        &mut self,
+        mut views: Option<&mut std::collections::BTreeSet<String>>,
+    ) -> Result<(), String> {
         while self.p.take("import") {
             self.p.expect("fn")?;
             let name = self.name()?;
@@ -153,7 +161,14 @@ impl<'a> Reader<'a> {
                 if n == 4 {
                     return Err(self.p.error("at most four u64 parameters"));
                 }
-                self.p.expect("u64")?;
+                if n == 0 && self.p.take("bytes") {
+                    views
+                        .as_deref_mut()
+                        .ok_or_else(|| self.p.error("bytes requires a bounded entry call"))?
+                        .insert(name.into());
+                } else {
+                    self.p.expect("u64")?;
+                }
                 n += 1;
                 if !self.p.take(",") {
                     break;
@@ -251,5 +266,17 @@ impl<'a> Reader<'a> {
             guard,
             budget: limits.max,
         })
+    }
+}
+
+impl Reader<'_> {
+    fn imm(&mut self) -> Result<u16, String> {
+        let n = self
+            .p
+            .peek()
+            .parse()
+            .map_err(|_| self.p.error("expected u16 immediate"))?;
+        self.p.pos += 1;
+        Ok(n)
     }
 }

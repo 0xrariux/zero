@@ -1,0 +1,14 @@
+{
+  "profile": "disjoint-prefix/1",
+  "limit": 64,
+  "restrict": [
+    7,
+    12
+  ],
+  "refusal": 0,
+  "validate": null,
+  "validator_sha256": null,
+  "offset": null,
+  "count": null,
+  "field_source": null
+}

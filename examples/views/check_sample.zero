@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-3.0-only
+struct SampleV1 size 32 align 8 little {
+    offset: u64 @0
+    capacity: u64 @8
+    score: u64 @16
+    threshold: u64 @24
+}
+import fn sample_event(u64, u64, u64, u64) -> u64
+
+export fn check_sample(view: bytes) -> u64 {
+    return if let s = read(SampleV1, view) {
+        sample_event(s.offset, s.capacity, s.score, s.threshold)
+    } else { 2 }
+}

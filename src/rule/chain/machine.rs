@@ -306,7 +306,7 @@ pub(super) fn prove(
     ))
 }
 
-fn branch_target(pc: u64, w: u32) -> Result<u64> {
+pub(super) fn branch_target(pc: u64, w: u32) -> Result<u64> {
     let disp = ((w << 6) as i32 >> 6) as i64 * 4;
     pc.checked_add_signed(disp)
         .ok_or_else(|| "branch target out of bounds".into())
@@ -315,7 +315,7 @@ fn branch_target(pc: u64, w: u32) -> Result<u64> {
 // The closed bare profile has no space for veneers. A host linker may
 // insert a B chain or a position independent ADRP/ADD/BR X16 veneer.
 // Reject PLT/GOT loads, interior labels, unresolved or cyclic transfers.
-fn resolve(parsed: &Parsed, mut dest: u64) -> Result<(&String, Vec<Value>)> {
+pub(super) fn resolve(parsed: &Parsed, mut dest: u64) -> Result<(&String, Vec<Value>)> {
     let mut relays = vec![];
     let mut seen = BTreeSet::new();
     loop {

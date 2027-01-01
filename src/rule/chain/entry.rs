@@ -13,14 +13,24 @@ pub const TOP: u64 = 0x4040_4000;
 pub const INPUT: u64 = 0x4060_0000;
 pub const UART: u64 = 0x0900_0000;
 
-pub(super) fn placement() -> BTreeMap<&'static str, u64> {
+pub(super) fn input_size(units: &Units) -> u64 {
+    if units.values().any(|u| matches!(u.code, Code::Region(_))) {
+        240
+    } else if units.values().any(|u| matches!(u.code, Code::View(_))) {
+        64
+    } else {
+        32
+    }
+}
+
+pub(super) fn placement(units: &Units) -> BTreeMap<&'static str, u64> {
     BTreeMap::from([
         ("__ram_base", RAM),
         ("__ram_end", RAM_END),
         ("__stack_bottom", BOTTOM),
         ("__stack_top", TOP),
         ("__input_start", INPUT),
-        ("__input_end", INPUT + 32),
+        ("__input_end", INPUT + input_size(units)),
         ("__pl011", UART),
     ])
 }
@@ -32,7 +42,9 @@ pub(super) fn execute(args: &[&str]) -> Result<Value> {
             let Code::Entry(e) = &g.units["_start"].code else {
                 unreachable!()
             };
-            return Ok(json!({"checked":true,"order":g.order,"placement":placement(),"ir":e}));
+            return Ok(
+                json!({"checked":true,"order":g.order,"placement":placement(&g.units),"ir":e}),
+            );
         }
         ["emit" | "audit-objects", d, files @ ..] => (*d, None, files),
         ["audit", d, image, files @ ..] => (*d, Some(Path::new(image)), files),
@@ -61,6 +73,24 @@ fn value(out: &mut String, rd: usize, a: Atom) {
     }
 }
 
+// Trusted board input: six metadata words, descriptor storage, guard,
+// arena and trailing guard. The descriptor never supplies a policy word.
+fn policy(out: &mut String) {
+    value(out, 12, Atom::Literal(INPUT));
+    for r in 1..=6 {
+        writeln!(out, "    ldr x{r}, [x12, #{}]", 8 * (r - 1)).unwrap();
+    }
+    out.push_str(
+        "    cmp x1, #32\n    b.hi .Lerror\n    cmp x6, #1\n    b.hi .Lerror\n    movz x9, #128\n",
+    );
+    for r in [2, 4] {
+        writeln!(out,"    cmp x{r}, x9\n    b.hi .Lerror\n    sub x10, x9, x{r}\n    cmp x{}, x10\n    b.hi .Lerror",r+1).unwrap();
+    }
+    out.push_str(
+        "    add x0, x12, #48\n    add x11, x12, #96\n    add x2, x11, x2\n    add x4, x11, x4\n",
+    );
+}
+
 pub(super) fn assembly(e: &Entry) -> String {
     let mut out = String::new();
     let mut slot = 0;
@@ -79,10 +109,26 @@ pub(super) fn assembly(e: &Entry) -> String {
                 writeln!(out, "    ldr x0, [x12, #{offset}]").unwrap();
             }
             Op::Call(c) => {
+                if e.region.as_ref() == Some(&c.name) {
+                    policy(&mut out);
+                }
+                let view = e.views.contains(&c.name);
                 for (r, &a) in c.args.iter().enumerate() {
-                    value(&mut out, r, a)
+                    value(&mut out, r + usize::from(view), a)
+                }
+                if view {
+                    out.push_str("    cmp x1, #48\n    b.hi .Lerror\n");
+                    value(&mut out, 0, Atom::Literal(INPUT + 16));
                 }
                 writeln!(out, "    bl {}", c.name).unwrap();
+            }
+            Op::Choose8(a, choices) => {
+                value(&mut out, 9, *a);
+                value(&mut out, 0, Atom::Literal(choices[0].into()));
+                for (i, &v) in choices.iter().enumerate().skip(1) {
+                    value(&mut out, 10, Atom::Literal(v.into()));
+                    writeln!(out, "    cmp x9, #{i}\n    csel x0, x10, x0, eq").unwrap();
+                }
             }
             Op::Add8(a, n) => {
                 value(&mut out, 0, *a);

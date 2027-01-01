@@ -1,0 +1,9 @@
+{
+  "structure": "SpanTicket", "size": 24, "align": 8, "order": "little",
+  "fields": [["count", 0, 2], ["limit", 4, 4], ["origin", 8, 8], ["lane", 20, 2]],
+  "short": 2, "reject": 0, "requires": [["lane", 37]],
+  "callee": "range_fits", "arguments": ["origin", "count", "limit"],
+  "sources": {
+    "range_fits": "2ba5a1bcca66c8b1e5a14bf5754d2f15f294bc428a243cb93b8a0819232913df"
+  }
+}

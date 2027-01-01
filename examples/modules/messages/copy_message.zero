@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+region fn copy_message(descriptor: bytes, payload: bytes, destination: grant) -> u64 {
+    let m = validate(check_message, descriptor, extent(destination))
+    return call copy_checked(payload, destination, m.offset, m.length, 64) else 0
+}

@@ -1,0 +1,5 @@
+{
+  "name": "copy_reverse",
+  "export": "regions.copy_checked",
+  "imports": []
+}

@@ -1,0 +1,11 @@
+{
+  "structure": "SampleV1", "size": 32, "align": 8, "order": "little",
+  "fields": [["offset", 0, 8], ["capacity", 8, 8], ["score", 16, 8], ["threshold", 24, 8]],
+  "short": 2, "reject": 0, "requires": [],
+  "callee": "sample_event", "arguments": ["offset", "capacity", "score", "threshold"],
+  "sources": {
+    "range_fits": "2ba5a1bcca66c8b1e5a14bf5754d2f15f294bc428a243cb93b8a0819232913df",
+    "tile_changed": "64d3deb5ed0782b8c7504db0526081fbd463c52946f9764376ed0b26fc7b09c0",
+    "sample_event": "9d242624b25681af62be21c4bf61895e10763e72e75adc13f5ef22dc34d97321"
+  }
+}

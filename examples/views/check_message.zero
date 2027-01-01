@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-only
+struct MessageV1 size 16 align 8 little {
+    offset: u64 @0
+    length: u32 @8
+    kind: u16 @12
+    flags: u16 @14
+}
+import fn range_fits(u64, u64, u64) -> u64
+
+export fn check_message(view: bytes, capacity: u64) -> u64 {
+    return if let m = read(MessageV1, view) {
+        if m.kind == 1 && m.flags == 0 {
+            range_fits(m.offset, m.length, capacity)
+        } else { 0 }
+    } else { 2 }
+}
