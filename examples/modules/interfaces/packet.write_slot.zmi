@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "packet.write_slot",
+  "role": "delegate",
+  "signature": "bytes,grant,u64,u64->u64",
+  "abi": "a64-ram-v1",
+  "alignment": 1,
+  "limit": 64,
+  "grant": "caller-exclusive",
+  "protect": "whole-source",
+  "effects": "copy-or-refuse",
+  "stack": 16,
+  "layout": null,
+  "restrict": [
+    7,
+    12
+  ]
+}

@@ -1,10 +1,46 @@
-# Calling Zero from Rust
+# Call an ARM64 function from Rust
 
-On an Apple silicon Mac, install the Xcode Command Line Tools, Rust 1.100.0
-and Python 3.11 or newer. From the repository root, `sh scripts/try.sh`
-runs this example and checks a deliberately wrong edit.
+Use a small decision you can check independently. This example calls
+`tile_changed` from Rust and checks that the linked instructions keep the
+equality case at the threshold.
 
-## Link one function
+For the native example, use an Apple silicon Mac with the Xcode Command
+Line Tools, Rust 1.100.0 and Python 3.11 or newer. From the repository
+root, `sh scripts/try.sh` builds the caller, audits it, runs it and
+checks a deliberately wrong edit. Look for `Rust called tile_changed(65280, 65280) and got 1`.
+The steps below let you inspect each stage separately.
+
+## Try the threshold in the interpreter
+
+The interpreter only needs Rust and Cargo 1.100.0.
+
+The sensor compares the sum of absolute differences between two 16 × 16
+tiles of 8-bit pixels. The largest possible score is 256 × 255 = 65,280.
+The [function](../examples/rules/tile_changed.zero) takes the score and
+threshold. It uses no stack and has a budget of 20 instructions.
+
+```zero
+// SPDX-License-Identifier: GPL-3.0-only
+@no_stack
+@max_instructions(20)
+export fn tile_changed(score: u64, threshold: u64) -> u64 {
+    return if 0 < threshold && threshold <= score && score <= 65280 { 1 } else { 0 }
+}
+```
+
+```sh
+cargo build --locked --release
+target/release/zero run examples/rules/tile_changed.zero 65280 65280
+target/release/zero run examples/rules/tile_changed.zero 65279 65280
+```
+
+The first command after the build prints `1` at equality. The next prints
+`0` one point below it. Both commands exit successfully. In `scripts/try.sh`
+the original [contract](../examples/rules/tile_changed.json) also catches
+an edit from `<=` to `<` at `(65280, 65280)`. Inspect `refusal.json` in the
+directory printed by the script. The changed object is never executed.
+
+## Link one function on Apple silicon
 
 The compiler emits a Mach-O object and a Rust binding beside it. The
 [example caller](../examples/rules/call.rs) includes that binding via
@@ -13,6 +49,7 @@ symbol `tile_changed` and returns the `u64` result. Mach-O spells the
 external symbol `_tile_changed`.
 
 ```sh
+set -eu
 cargo build --locked --release
 Z=target/release/zero
 D=$(mktemp -d target/rust.XXXXXXXX)
@@ -27,8 +64,11 @@ rustc --edition 2024 -Dwarnings -O examples/rules/call.rs -Clink-arg="$D/tile.o"
 
 The result at `(65280, 65280)` is `1`. The optional caller check requires the
 first instruction of `_check_tile` to branch straight to the audited body,
-preserving arguments, LR and SP. A different optimizer may choose a different
-sequence and fail this narrow check.
+preserving arguments, LR and SP. If this check fails, verify that
+`ZERO_BINDING` and the object both come from the same build directory.
+Check the compiler version and optimization flags. A different optimizer
+may generate a call sequence the verifier cannot recognize.
+Inspect the new branch before running the caller.
 
 ## Change the function
 

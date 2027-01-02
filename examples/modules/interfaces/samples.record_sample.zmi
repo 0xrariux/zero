@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "name": "samples.record_sample",
+  "role": "field",
+  "signature": "bytes,grant->u64",
+  "abi": "a64-ram-v1",
+  "alignment": 8,
+  "limit": 64,
+  "grant": "caller-exclusive",
+  "protect": "whole-source",
+  "effects": "validate-record-or-deny",
+  "stack": 144,
+  "layout": {
+    "size": 32,
+    "order": "little",
+    "fields": [
+      [
+        "offset",
+        0,
+        8
+      ],
+      [
+        "capacity",
+        8,
+        8
+      ],
+      [
+        "score",
+        16,
+        8
+      ],
+      [
+        "threshold",
+        24,
+        8
+      ]
+    ],
+    "validator_sha256": "9cb268c816873f1329e60d4f4745af8e96c747c6459de2c74acc7c6bac83877a",
+    "view_sha256": "2347635456d7315a741ad75281b2188a5424f9eb8b7a749a2ee14f848ad458a1",
+    "offset": [
+      0,
+      8
+    ],
+    "count": null,
+    "field_source": [
+      16,
+      8
+    ]
+  },
+  "restrict": null
+}

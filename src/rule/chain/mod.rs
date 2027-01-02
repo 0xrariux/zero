@@ -8,6 +8,11 @@ mod entry;
 mod entry_proof;
 mod mac;
 mod machine;
+mod modules;
+mod region;
+mod region_proof;
+mod view;
+mod view_proof;
 use crate::{
     native::digest,
     source::{
@@ -59,7 +64,9 @@ impl Target {
     }
 }
 enum Code {
+    Region(chain::region::Region),
     Leaf(Rule),
+    View(chain::view::View),
     Calls(Caller),
     Entry(chain::entry::Entry),
 }
@@ -67,11 +74,14 @@ struct Unit {
     path: String,
     src: String,
     code: Code,
+    namespace: String,
 }
 impl Unit {
     fn name(&self) -> &str {
         match &self.code {
             Code::Leaf(f) => &f.name,
+            Code::Region(r) => &r.name,
+            Code::View(v) => &v.name,
             Code::Calls(c) => &c.name,
             Code::Entry(_) => "_start",
         }
@@ -79,6 +89,8 @@ impl Unit {
     fn arity(&self) -> usize {
         match &self.code {
             Code::Leaf(f) => f.params.len(),
+            Code::Region(r) => r.arity(),
+            Code::View(v) => 1 + usize::from(v.external.is_some()),
             Code::Calls(c) => c.params.len(),
             Code::Entry(_) => 0,
         }
@@ -86,6 +98,16 @@ impl Unit {
     fn frame(&self) -> usize {
         match &self.code {
             Code::Leaf(_) => 0,
+            Code::Region(r) => {
+                if r.validator().is_some() {
+                    64
+                } else if r.delegate.is_some() {
+                    16
+                } else {
+                    0
+                }
+            }
+            Code::View(_) => 16,
             Code::Calls(c) => c.frame(),
             Code::Entry(e) => e.frame(),
         }
@@ -105,6 +127,8 @@ impl Unit {
         let c = match &self.code {
             Code::Leaf(r) => return Ok(r.evaluate(input)),
             Code::Calls(c) => c,
+            Code::Region(_) => return Err("use compose transfer for region parameters".into()),
+            Code::View(_) => return Err("expected bytes input with compose decode".into()),
             Code::Entry(_) => return Err("entry has no caller".into()),
         };
         let mut slots = input.to_vec();
@@ -157,6 +181,16 @@ struct Graph {
 }
 impl Graph {
     fn new(files: &[&str], boot: bool) -> Result<Self> {
+        let g = Self::local(files, boot)?;
+        ensure(
+            !g.units
+                .values()
+                .any(|u| matches!(&u.code,Code::Region(r) if r.delegate.is_some())),
+            "external region call requires zero module emit",
+        )?;
+        Ok(g)
+    }
+    fn local(files: &[&str], boot: bool) -> Result<Self> {
         if !(1..=64).contains(&files.len()) {
             return Err("expected 1 to 64 Zero units".into());
         }
@@ -165,6 +199,10 @@ impl Graph {
             let src = crate::read_source(path)?;
             let code = if boot && units.is_empty() {
                 Code::Entry(chain::entry::parse(path, &src)?)
+            } else if let Some(r) = chain::region::parse(path, &src)? {
+                Code::Region(r)
+            } else if let Some(v) = chain::view::parse(path, &src)? {
+                Code::View(v)
             } else if let Some(c) = chain::parse(path, &src)? {
                 Code::Calls(c)
             } else {
@@ -174,6 +212,7 @@ impl Graph {
                 path: path.into(),
                 src,
                 code,
+                namespace: String::new(),
             };
             let name = u.name().to_owned();
             if let Some(old) = units.insert(name.clone(), u) {
@@ -187,15 +226,32 @@ impl Graph {
         if boot {
             Self::visit(&units, &"_start".to_string(), &mut vec![], &mut order)?;
             ensure(order.len() == units.len(), "export outside entry graph")?;
+            let placement = entry::placement(&units);
             ensure(
                 !units
                     .keys()
-                    .any(|name| entry::placement().contains_key(name.as_str())),
+                    .any(|name| placement.contains_key(name.as_str())),
                 "placement symbol collision",
             )?;
         } else {
             for name in units.keys() {
                 Self::visit(&units, name, &mut vec![], &mut order)?;
+            }
+        }
+        // Resolve fields only against the verified view signature, never
+        // against a caller-provided reinterpretation of its bytes.
+        for key in &order {
+            if matches!(units[key].code, Code::Region(_)) {
+                let mut unit = units.remove(key).unwrap();
+                if let Code::Region(r) = &mut unit.code
+                    && let Some(sym) = r.validator()
+                {
+                    let Code::View(v) = &units[sym].code else {
+                        unreachable!()
+                    };
+                    r.resolve(&unit.path, v)?;
+                }
+                units.insert(key.clone(), unit);
             }
         }
         Ok(Self { units, order })
@@ -219,6 +275,8 @@ impl Graph {
         let u = &units[name];
         let imports = match &u.code {
             Code::Calls(c) => Some(&c.imports),
+            Code::Region(r) => Some(&r.imports),
+            Code::View(v) => Some(&v.imports),
             Code::Entry(e) => Some(&e.imports),
             Code::Leaf(_) => None,
         };
@@ -227,9 +285,25 @@ impl Graph {
                 let target = units
                     .get(sym)
                     .ok_or_else(|| format!("{} · undefined symbol · {sym}", u.path))?;
+                let wants_region = matches!(&u.code,Code::Entry(e) if e.region.as_ref()==Some(sym));
+                let region_signature_matches = match &target.code {
+                    Code::Region(r) => wants_region && r.kind == chain::region::Kind::Payload,
+                    _ => !wants_region,
+                };
+                if !region_signature_matches {
+                    return Err(format!(
+                        "{} · region/grant signature mismatch for {sym}",
+                        u.path
+                    ));
+                }
+                let wants_bytes = matches!(&u.code, Code::Region(_))
+                    || matches!(&u.code,Code::Entry(e) if e.views.contains(sym));
+                if matches!(target.code, Code::View(_)) != wants_bytes {
+                    return Err(format!("{} · bytes/scalar mismatch for {sym}", u.path));
+                }
                 if target.arity() != n {
                     return Err(format!(
-                        "{} · signature mismatch for {sym}, import {n} u64, definition {} u64 in {}",
+                        "{} · signature mismatch for {sym}, import {n} arguments, definition {} in {}",
                         u.path,
                         target.arity(),
                         target.path
@@ -345,6 +419,12 @@ fn execute(args: &[&str]) -> Result<Value> {
     audit::verify(&g, t, d, image.map(Path::new))
 }
 pub(crate) fn command(args: &[&str], boot: bool) -> Result<()> {
+    if !boot && let ["transfer", name, "--", files @ ..] = args {
+        return region::transfer(&Graph::new(files, false)?, name);
+    }
+    if !boot && let ["decode", name, "--", files @ ..] = args {
+        return view::decode(&Graph::new(files, false)?, name);
+    }
     let report = if boot {
         entry::execute(args)
     } else {
@@ -355,7 +435,7 @@ pub(crate) fn command(args: &[&str], boot: bool) -> Result<()> {
         .cloned()
         .unwrap_or_else(|e| json!({"certified":false,"issue":e}));
     println!("{}", serde_json::to_string_pretty(&value).unwrap());
-    report.map(|_| ())
+    report.and_then(|r| ensure(r["certified"] != false, "audit rejected · see JSON report"))
 }
 
 // Convenience path for sibling sources. Explicit compose commands always
@@ -407,4 +487,10 @@ pub(crate) fn single(cmd: &str, path: &str, opts: &[&str], root: Caller) -> Resu
         _ => return Err("use zero compose emit for objects with imports".into()),
     }
     Ok(())
+}
+
+pub(crate) fn module_command(args: &[&str]) -> Result<()> {
+    let v = modules::execute(args).unwrap_or_else(|why| json!({"certified":false,"issue":why}));
+    println!("{}", serde_json::to_string_pretty(&v).unwrap());
+    ensure(v["certified"] != false, "module rejected · see JSON report")
 }

@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+region fn write_band(input: bytes, output: grant, displacement: u64, length: u64) -> u64 {
+    let band = restrict(output, 5, 17)
+    return copy_checked(input, band, displacement, length, 12) else 0
+}

@@ -78,6 +78,8 @@ pub(super) fn assembly(target: Target, unit: &Unit) -> Result<String> {
     }
     writeln!(text, "{sym}:").unwrap();
     let body = match &unit.code {
+        Code::Region(r) => super::region::assembly(target, r),
+        Code::View(v) => super::view::assembly(target, v),
         Code::Entry(e) => super::entry::assembly(e),
         Code::Leaf(f) => super::super::emit::lower(f)?.body,
         Code::Calls(c) => Asm {

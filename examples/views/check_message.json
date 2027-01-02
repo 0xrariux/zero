@@ -1,0 +1,9 @@
+{
+  "structure": "MessageV1", "size": 16, "align": 8, "order": "little",
+  "fields": [["offset", 0, 8], ["length", 8, 4], ["kind", 12, 2], ["flags", 14, 2]],
+  "short": 2, "reject": 0, "requires": [["kind", 1], ["flags", 0]],
+  "callee": "range_fits", "arguments": ["offset", "length", "$arg"],
+  "sources": {
+    "range_fits": "2ba5a1bcca66c8b1e5a14bf5754d2f15f294bc428a243cb93b8a0819232913df"
+  }
+}

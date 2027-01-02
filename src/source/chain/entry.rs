@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Single non-returning root. All values are SSA u64 in private stack slots.
+//! A bytes call takes a length and constructs the checked view at the call site.
 //! Only values known to fit in a byte can reach the UART data register.
 use super::{Atom, Call, Parser, Reader, lex};
 use serde::Serialize;
@@ -8,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Serialize)]
 pub(crate) struct Entry {
     pub imports: BTreeMap<String, usize>,
+    pub region: Option<String>,
+    pub views: BTreeSet<String>,
     pub steps: Vec<Step>,
     pub slots: usize,
 }
@@ -31,6 +34,7 @@ pub(crate) enum Op {
     Load(u16),
     Call(Call),
     Add8(Atom, u8),
+    Choose8(Atom, [u8; 3]),
     Require(Atom, u16),
     Wait { offset: u16, bit: u8, limit: u16 },
     Write(u16, Atom),
@@ -42,6 +46,7 @@ const BUILTINS: &[&str] = &[
     "load64",
     "current_el",
     "add8",
+    "choose8",
     "write32",
     "wait_clear32",
     "require_eq",
@@ -61,7 +66,21 @@ pub(crate) fn parse(file: &str, src: &str) -> Result<Entry, String> {
         imports: BTreeMap::new(),
     };
     r.p.lines();
-    r.imports()?;
+    let mut views = BTreeSet::new();
+    let region = if r.p.take("policy") {
+        r.p.expect("fn")?;
+        let key = r.name()?;
+        for token in ["(", "bytes", ",", "bytes", ",", "grant", ")", "->", "u64"] {
+            r.p.expect(token)?;
+        }
+        r.p.end_statement()?;
+        // The trusted board profile supplies all three arguments at this site.
+        r.imports.insert(key.into(), 3);
+        Some(key.to_string())
+    } else {
+        r.read_imports(Some(&mut views))?;
+        None
+    };
     if r.imports
         .keys()
         .any(|k| BUILTINS.contains(&k.as_str()) || k == "_start")
@@ -94,7 +113,20 @@ pub(crate) fn parse(file: &str, src: &str) -> Result<Entry, String> {
         };
         let name = r.p.peek();
         let op = if r.imports.contains_key(name) {
-            let call = r.call()?;
+            let call = if region.as_deref() == Some(name) {
+                r.p.pos += 1;
+                r.p.expect("(")?;
+                r.p.expect(")")?;
+                guarded = true;
+                Call {
+                    name: name.into(),
+                    args: vec![],
+                    line,
+                }
+            } else {
+                r.call()?
+            };
+            guarded |= views.contains(name);
             calls.insert(name);
             Op::Call(call)
         } else {
@@ -107,12 +139,28 @@ pub(crate) fn parse(file: &str, src: &str) -> Result<Entry, String> {
                 "init_stack" => Op::Stack,
                 "load64" => {
                     let off = r.imm()?;
+                    if region.is_some() {
+                        return Err(r.p.error("policy metadata is reserved"));
+                    }
+                    if !views.is_empty() && off >= 16 {
+                        return Err(r.p.error("load64 limited to view metadata"));
+                    }
                     if off >= 32 || off % 8 != 0 {
                         return Err(r.p.error("load64 outside 32-byte input or misaligned"));
                     }
                     Op::Load(off)
                 }
                 "current_el" => Op::CurrentEl,
+                "choose8" => {
+                    let a = r.atom()?;
+                    let mut choices = [0; 3];
+                    for n in &mut choices {
+                        r.p.expect(",")?;
+                        *n = u8::try_from(r.imm()?)
+                            .map_err(|_| r.p.error("expected a byte constant"))?;
+                    }
+                    Op::Choose8(a, choices)
+                }
                 "add8" => {
                     let a = r.atom()?;
                     r.p.expect(",")?;
@@ -195,7 +243,10 @@ pub(crate) fn parse(file: &str, src: &str) -> Result<Entry, String> {
                 .p
                 .error("init_stack() required exactly once at the beginning"));
         }
-        let value = matches!(op, Op::CurrentEl | Op::Load(_) | Op::Call(_) | Op::Add8(..));
+        let value = matches!(
+            op,
+            Op::CurrentEl | Op::Load(_) | Op::Call(_) | Op::Add8(..) | Op::Choose8(..)
+        );
         if value != binding.is_some() {
             return Err(r.p.error("let is required only for values"));
         }
@@ -204,7 +255,7 @@ pub(crate) fn parse(file: &str, src: &str) -> Result<Entry, String> {
         }
         if let Some(id) = binding {
             let i = r.p.locals.len();
-            if matches!(op, Op::Add8(..)) {
+            if matches!(op, Op::Add8(..) | Op::Choose8(..)) {
                 bytes.insert(i);
             }
             r.p.locals.insert(id, i);
@@ -235,19 +286,10 @@ pub(crate) fn parse(file: &str, src: &str) -> Result<Entry, String> {
         return Err(r.p.error("invalid end of entry or unused import"));
     }
     Ok(Entry {
+        region,
         imports: r.imports,
+        views,
         steps,
         slots: r.p.locals.len(),
     })
-}
-impl Reader<'_> {
-    fn imm(&mut self) -> Result<u16, String> {
-        let n = self
-            .p
-            .peek()
-            .parse()
-            .map_err(|_| self.p.error("expected u16 immediate"))?;
-        self.p.pos += 1;
-        Ok(n)
-    }
 }

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "boot._start",
+  "role": "entry",
+  "signature": "->never",
+  "abi": "a64-ram-v1",
+  "alignment": 8,
+  "limit": 64,
+  "grant": "caller-exclusive",
+  "protect": "whole-source",
+  "effects": "policy-and-console",
+  "stack": 176,
+  "layout": null,
+  "restrict": null
+}

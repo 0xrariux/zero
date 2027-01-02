@@ -1,10 +1,13 @@
 # Porting a graph to ELF64
 
-Use the same [typed sources](language.md) and JSON predicates across
-targets. On the tested Mac the compiler invokes Clang through `xcrun`.
-For an ARM64 Linux object, run these commands from the repository root.
+Build and check three ARM64 Linux objects from the [scalar functions](language.md)
+used by the Rust sensor. This checks the object files before you need
+a guest. Start in the repository root with Rust 1.100.0 and Clang with
+AArch64 support. On macOS install the Xcode Command Line Tools so that
+`xcrun` can locate Clang.
 
 ```sh
+set -eu
 cargo build --locked --release
 Z=target/release/zero
 D=$(mktemp -d target/elf.XXXXXXXX)
@@ -14,11 +17,19 @@ set -- examples/rules/range_fits.zero examples/rules/tile_changed.zero examples/
 "$Z" compose audit-objects linux "$D/obj" "$@" > "$D/objects.json"
 ```
 
+Open `$D/objects.json` and check that `certified` is `true` and
+`objects` contains `range_fits`, `tile_changed` and `sample_event`.
+If a definition is missing, pass all three sources to every command.
+Keep their JSON contracts beside them. Use a fresh directory after an edit.
+
+The [module recipe](modules.md) shows how to leave a transfer unresolved
+while compiling its callers, then bind it when linking the image.
+
 ## What changes at the boundary
 
 Each little-endian AArch64 `ET_REL` object defines one function. ELF
-symbols omit the Mach-O leading underscore. The first four unsigned
-arguments travel in X0 through X3, the result in X0. The entry and
+symbols omit the Mach-O leading underscore. In this example, the four arguments
+to `sample_event` travel in X0 through X3 and the result returns in X0. The entry and
 every call site require 16-byte stack alignment. A non-leaf saves live
 values and the return address. Each direct `BL` in a relocatable object
 has an `R_AARCH64_CALL26` record naming its callee.

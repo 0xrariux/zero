@@ -1,0 +1,7 @@
+{
+  "name": "boot",
+  "export": "boot._start",
+  "imports": [
+    "messages.copy_message"
+  ]
+}

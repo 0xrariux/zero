@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "regions.copy_checked",
+  "role": "transfer",
+  "signature": "bytes,grant,u64,u64->u64",
+  "abi": "a64-ram-v1",
+  "alignment": 1,
+  "limit": 64,
+  "grant": "caller-exclusive",
+  "protect": "whole-source",
+  "effects": "copy-or-refuse",
+  "stack": 0,
+  "layout": null,
+  "restrict": null
+}

@@ -1,0 +1,7 @@
+{
+  "name": "samples",
+  "export": "samples.record_sample",
+  "imports": [
+    "regions.copy_checked"
+  ]
+}

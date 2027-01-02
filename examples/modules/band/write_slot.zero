@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+region fn write_slot(packet: bytes, buffer: grant, relative: u64, count: u64) -> u64 {
+    let slot = restrict(buffer, 7, 12)
+    return call copy_checked(packet, slot, relative, count, 64) else 0
+}

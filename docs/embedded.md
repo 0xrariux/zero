@@ -1,8 +1,9 @@
 # Run the ARM64 Linux consumer
 
-The Raspberry Pi 5 is the intended deployment target. This test runs a real
-static Linux executable on an **emulated** ARM64 CPU. It uses synthetic
-scores and needs no camera, board or broker.
+Run a static ARM64 Linux executable in QEMU and check that it raises
+alerts on frames 6 and 13. Rust supplies synthetic scores to three Zero
+functions. The guest needs no camera, board or broker. A Raspberry Pi 5
+is a possible deployment target and has yet to be tested.
 
 ## Prepare an Apple silicon Mac
 
@@ -59,14 +60,13 @@ exit status and every reference row. The [guest runner](../examples/rules/linux_
 creates a temporary initramfs containing the consumer as `/init`. The VM
 uses TCG, 256 MiB of RAM, no disk and no network adapter.
 
-| Check | Result |
-| --- | --- |
-| Linux ARM64 under QEMU | Reproduced |
-| Physical Raspberry Pi 5 | Untested |
-| Camera and processing live pixels | Untested |
-| Network and MQTT | Disabled and untested |
+## Run on a native host
 
-Rust could manage capture and MQTT in a future application. The current
-consumer contains neither. A separate native Apple silicon check is
-`sh scripts/embedded.sh macos`. The `native` mode targets an ARM64 Linux
-runner with Clang and the musl Rust target.
+On Apple silicon use `sh scripts/embedded.sh macos`. On ARM64 Linux
+with Clang, host `rust-lld` and the musl Rust target, use
+`sh scripts/embedded.sh native`. Both run the same sensor checks as the
+guest. See [the target guide](targets.md) for what each run covers.
+
+The [view demo](views.md) sends each score through a bounded binary record.
+The [write demo](regions.md) also checks the recorded score bytes for every
+tile and exercises denied writes separately from these 13 frames.

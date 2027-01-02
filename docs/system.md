@@ -1,8 +1,10 @@
 # Boot a bare metal program
 
-The goal is an ARM64 microkernel written entirely in Zero. This example
-covers the first boot path, a calculation and a serial reply. Isolation,
-interrupt handling and interprocess communication remain future work.
+Boot an ARM64 ELF written entirely in Zero and check the reply on the
+serial port. The first input should produce `ZERO 1 1 1 END`. The same
+image handles all eight inputs. This is a boot demonstration on the way
+to a microkernel. Isolation, interrupts and interprocess communication
+remain future work.
 
 ## Run on an Apple silicon Mac
 
@@ -13,8 +15,9 @@ Apple Clang 21.0.0, Python 3.15.2 and QEMU 11.1.4. Use a QEMU build that
 offers `virt-11.1` and TCG. Set `QEMU` to its executable if it is outside
 your search path. The monitor and trace checks depend on this QEMU profile.
 
-Run from the root with Cargo's default build directory. No guest kernel,
-firmware image, device or network connection is needed.
+Run from the repository root with Cargo's default build directory.
+Once Cargo has the locked dependencies, you can run offline. The guest
+needs no separate kernel, firmware image or physical device.
 
 ```sh
 sh scripts/system.sh
@@ -25,6 +28,10 @@ run all eight boots used the same ELF, with SHA-256
 `e67ff1beeeb342953ef4b9277416c1a1993f54b75f5904039c8fb97aa0bcf7b0`.
 The script checks identity across boots. Another linker version can change
 file metadata, so inspect the fresh evidence even when comparing digests.
+
+If QEMU rejects the machine type, check `qemu-system-aarch64 -machine help`
+for `virt-11.1`. Set `QEMU` to a binary that lists that profile. A different
+machine can change the memory map used by the audit.
 
 ## Read the evidence
 
@@ -72,3 +79,7 @@ semantics, EL1h entry, identity mapping, 128 MiB of RAM starting at
 Each status poll has a limit of 4,096 reads. A failing check takes the error
 path. A successful static audit alone cannot demonstrate that a device
 responds or that a machine booted.
+
+The [message demo](views.md) uses its own entry and input reservation.
+The [copy demo](regions.md) uses a third image with an independent loader
+policy, an arena and guards. Each recipe audits the image it boots.

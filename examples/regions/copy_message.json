@@ -1,0 +1,5 @@
+{
+  "profile": "disjoint-prefix/1", "limit": 64, "restrict": null, "refusal": 0,
+  "validate": "check_message", "validator_sha256": "dc5b3371c2d11597b739909eb0077f7cfbddd6c0327a112ae7dbfa405971f327",
+  "offset": [0, 8], "count": [8, 4], "field_source": null
+}

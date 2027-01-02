@@ -8,23 +8,33 @@ cover it. Keep raw logs, machine details and generated binaries out of Git.
 
 ## Local checks
 
-Use Rust 1.100.0 with rustfmt and Clippy, Python 3.11 or newer and a POSIX
-shell. Run these commands from the repository root.
+Use Rust 1.100.0 via rustup with rustfmt and Clippy, Python 3.11 or
+newer with assertions enabled and a POSIX shell. For the module check
+you also need Clang with AArch64 support and rustup's host `rust-lld`.
+Run these commands from the repository root. The first command builds
+the tool and compares the README output with the example.
 
 ```sh
-python3 -B scripts/check.py
+python3 -B scripts/check.py --readme
 cargo fmt --all -- --check
-rustfmt --edition 2024 --check examples/rules/call.rs examples/rules/sensor.rs
+rustfmt --edition 2024 --check examples/rules/call.rs examples/rules/sensor.rs examples/views/consumer.rs tests/fixtures/span.rs examples/regions/consumer.rs tests/fixtures/band.rs examples/modules/band/driver.rs
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 cargo test --locked --release --all-targets
+sh scripts/views.sh quick
+sh scripts/regions.sh quick
+sh scripts/modules.sh quick
 ```
 
 Run the [native example](docs/rust.md) on Apple silicon. For changes to
 the compiler or verifier, also follow the [system](docs/system.md) and
-[Linux](docs/embedded.md) guides. The [CI workflow](.github/workflows/check.yml)
+[Linux](docs/embedded.md) guides. Test [bounded views](docs/views.md) and [checked writes](docs/regions.md).
+Run `sh scripts/modules.sh full` on a configured Apple silicon Mac for
+[provider replacement](docs/modules.md). The [CI workflow](.github/workflows/check.yml)
 separates portable tests, Apple silicon with QEMU and native Linux ARM64.
-A configured job still needs a successful run. Timings are outside CI.
+If the README check fails, compare the code block with its source and
+run the example before updating the expected output. CI checks correctness.
+See the [timing notes](docs/performance.md) for the earlier SIMD experiment.
 
 ## Dependencies and licensing
 

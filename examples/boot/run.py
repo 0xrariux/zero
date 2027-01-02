@@ -205,7 +205,7 @@ def rejects(out, report):
     save(out / "negative.json", rejected)
 
 
-def match_path(pcs, report, fits):
+def match_path(pcs, report, fits=None, *, expansions=None, error_edge=None):
     """Expand the checked path at each call and each observed polling retry."""
     linked = report["linked"]
     proof = linked["_start"]["proof"]
@@ -219,6 +219,9 @@ def match_path(pcs, report, fits):
             pos += 1
 
     def visit(name):
+        if expansions is not None:
+            consume(expansions[name])
+            return
         if name == "sample_event":
             arm = linked[name]["proof"]["paths"][0 if fits else 1]
             for ins in arm["instructions"]:
@@ -248,6 +251,12 @@ def match_path(pcs, report, fits):
         else:
             for pc in range(step["start"], step["end"], 4):
                 consume([pc])
+                if pc == error_edge:
+                    last = proof["terminals"][1]
+                    consume(range(last["start"], last["wfi"]+4, 4))
+                    if pos != len(pcs):
+                        raise ValueError("PC trace continues after error WFI")
+                    return
                 if pc in sites:
                     visit(sites[pc])
     if pos != len(pcs):
@@ -292,9 +301,7 @@ def check_trace(work, report, fits):
     return dict(instructions=len(pcs), functions=calls, last_pc=pcs[-1])
 
 
-def trial(work, image, report, values, test_deadline=False):
-    expected = oracle(values)
-    payload = struct.pack("<4Q", *values)
+def drive(work, image, report, payload, test_deadline=False, exit_code=0, expected_final=None):
     (work / "input.bin").write_bytes(payload)
     rx, = report["image"]["container"]["segments"]
     raw = image.read_bytes()
@@ -318,7 +325,7 @@ def trial(work, image, report, values, test_deadline=False):
             assert "0000000040000000-0000000047ffffff (prio 0, ram): mach-virt.ram" in tree
             assert [(int(a, 16), int(n, 16)) for a, n in re.findall(
                 r"addr=([0-9a-f]+) size=0x([0-9a-f]+) mem=ram", roms)] == [
-                (0x40000000, 0x100000), (rx["va"], len(code)), (0x40600000, 32)]
+                (0x40000000, 0x100000), (rx["va"], len(code)), (0x40600000, len(payload))]
             physical = {}
             for addr in [rx["va"], entry["sp"], 0x40600000, 0x9000000]:
                 mapping = vm.hmp(f"gva2gpa {addr:#x}").strip()
@@ -335,11 +342,16 @@ def trial(work, image, report, values, test_deadline=False):
                 else:
                     raise AssertionError("accepted stalled guest")
             vm.command("cont")
-            collect(work / "uart.out", time.monotonic() + 5, p)
+            if exit_code == 0:
+                collect(work / "uart.out", time.monotonic() + 5, p)
+            else:
+                while registers(vm, work / "poll.regs")["PC"] != entry["terminals"][exit_code]["resume"]:
+                    remaining(vm.deadline)
+                    time.sleep(0.005)
             time.sleep(0.025)  # allow the final drain and WFI, then verify both
             vm.command("stop")
-            post = observe(vm, work, "final", rx, code, payload)
-            assert post["PC"] == entry["terminals"][0]["resume"] and post["X00"] == 0
+            post = observe(vm, work, "final", rx, code, payload if expected_final is None else expected_final)
+            assert post["PC"] == entry["terminals"][exit_code]["resume"] and post["X00"] == exit_code
             assert post["SP"] == entry["sp"]
             vm.command("pmemsave", val=post["SP"], size=entry["frame"], filename="frame.bin")
             vm.command("quit")
@@ -348,11 +360,18 @@ def trial(work, image, report, values, test_deadline=False):
         finally:
             if p.poll() is None:
                 p.kill()
+    assert image.read_bytes() == raw and (work / "input.bin").read_bytes() == payload
+    return raw, pre, post, physical
+
+
+def trial(work, image, report, values, test_deadline=False):
+    expected = oracle(values)
+    payload = struct.pack("<4Q", *values)
+    raw, pre, post, physical = drive(work, image, report, payload, test_deadline)
     line = (work / "uart.out").read_bytes()
     validate(line, expected)
     frame = struct.unpack_from("<11Q", (work / "frame.bin").read_bytes())
     assert frame == (1, *values, *expected, *(48+n for n in expected))
-    assert image.read_bytes() == raw and (work / "input.bin").read_bytes() == payload
     trace = check_trace(work, report, expected[0])
     return dict(input=values, oracle=expected, serial=line.decode(), before=pre, after=post,
                 sha256=sha(raw), input_sha256=sha(payload), physical=physical, trace=trace)

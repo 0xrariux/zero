@@ -29,13 +29,39 @@ impl<'a> Pass<'a> {
             reports: BTreeMap::new(),
         }
     }
-    fn unit(&mut self, key: &str, image: &[u8], parsed: &Parsed) -> Result<()> {
+    fn unit(
+        &mut self,
+        key: &str,
+        image: &[u8],
+        parsed: &Parsed,
+        reuse: Option<&Value>,
+    ) -> Result<()> {
         let body = parsed.bodies.get(key).ok_or("missing export")?;
         let data = body.data(image)?;
         let unit = &self.graph.units[key];
         let target = self.target;
         let symbol = target.symbol(key);
         let (proof, stack) = match &unit.code {
+            Code::Region(r) if r.delegate.is_some() && reuse.is_some() => {
+                transport(reuse.ok_or("missing conditional proof")?,body,data,parsed,&self.summaries,unit.frame())?
+            }
+            Code::Region(r)=>region_proof::prove(r,body,data,self.graph,self.linked.then_some(parsed),&self.summaries)
+              .unwrap_or_else(|e|(json!({"certified":false,"issues":[e],"result":"unproved","final_state":"unproved","access":"unproved","abi":"unproved"}),0)),
+            Code::View(v) => view_proof::prove(
+                v,
+                body,
+                data,
+                self.graph,
+                self.linked.then_some(parsed),
+                &self.summaries,
+            )
+            .unwrap_or_else(|e| {
+                (
+                    json!({"certified":false,"issues":[e],"calculation":"unproved",
+                "access":"unproved","abi":"unproved","paths":"unsupported or invalid input"}),
+                    0,
+                )
+            }),
             Code::Entry(e) => entry_proof::prove(
                 e,
                 body,
@@ -86,6 +112,13 @@ impl<'a> Pass<'a> {
                 (r, 0)
             }
         };
+        if proof["certified"] == false {
+            self.reports.insert(
+                key.into(),
+                json!({"proof":proof,"body":body,"sha256":digest(data)}),
+            );
+            return Ok(());
+        }
         let hash = digest(data);
         let mut stable = proof.clone();
         stable.as_object_mut().unwrap().remove("audit_ns");
@@ -140,18 +173,60 @@ fn compare(bytes: &[u8], original: &[u8], object: &Body, proof: &Value) -> Resul
 }
 
 pub(super) fn verify(g: &Graph, t: Target, d: &Path, image: Option<&Path>) -> Result<Value> {
+    using(g, t, d, image, Input::Closed)
+}
+
+// Checked bodies never come from deserializing a purported certificate.
+// They are constructed by the module verifier in this same process.
+pub(super) enum Input {
+    Closed,
+    Conditional(BTreeMap<String, Summary>),
+    Checked(BTreeMap<String, (std::path::PathBuf, Value)>),
+}
+pub(super) fn using(
+    g: &Graph,
+    t: Target,
+    d: &Path,
+    image: Option<&Path>,
+    input: Input,
+) -> Result<Value> {
     let mut objects = Pass::new(g, t, false);
+    let mut checked = BTreeMap::new();
+    match input {
+        Input::Closed => (),
+        Input::Conditional(imports) => objects.summaries = imports,
+        Input::Checked(items) => checked = items,
+    }
     let mut inputs = BTreeMap::new();
     for key in &g.order {
-        let bytes = read(&d.join(format!("{key}.o")))?;
+        let dir = checked.get(key).map(|x| x.0.as_path()).unwrap_or(d);
+        let bytes = read(&dir.join(format!("{key}.o")))?;
         let p = parse(t, g, &bytes, Some(key)).map_err(|e| format!("{key}.o · {e}"))?;
+        if let Some((_, verified)) = checked.get(key) {
+            ensure(
+                verified["object_sha256"] == digest(&bytes),
+                "object changed after proof replay",
+            )?;
+            objects.reports.insert(key.clone(), verified.clone());
+            inputs.insert(key, (bytes, p.bodies[key].clone()));
+            continue;
+        }
         objects
-            .unit(key, &bytes, &p)
+            .unit(key, &bytes, &p, None)
             .map_err(|e| format!("{key}.o · {e}"))?;
+        if !objects.summaries.contains_key(key) {
+            let r = &objects.reports[key];
+            return Ok(
+                json!({"certified":false,"issue":r["proof"]["issues"],"unit":key,
+                "object_sha256":digest(&bytes),"object":r,"provenance":"unproved"}),
+            );
+        }
         let body = p.bodies[key].clone();
-        let asm = emit::assembly(t, &g.units[key])?;
+        let asm = read(&dir.join(format!("{key}.s")))?;
+        // Text provenance only. Verification never invokes an assembler
+        // or creates an object, even when replaying a module proof.
         ensure(
-            asm.as_bytes() == read(&d.join(format!("{key}.s")))?,
+            asm == emit::assembly(t, &g.units[key])?.as_bytes(),
             "assembly differs from compiler output",
         )?;
         let r = objects.reports.get_mut(key).unwrap();
@@ -168,11 +243,25 @@ pub(super) fn verify(g: &Graph, t: Target, d: &Path, image: Option<&Path>) -> Re
         "assumptions":["aligned valid incoming stack of at least max_stack bytes, valid LR, u64 inputs",
         "immutable text, correct loader and A64 semantics, trusted parser, verifier and ROBDD"],
         "outside":["Rust consumer","process startup","pointer validity","boot"]});
+    if g.units.values().any(|u| matches!(u.code, Code::View(_))) {
+        report["views"] = json!({
+            "abi":"X0 base, X1 available bytes, optional X2 scalar, X0 result",
+            "access":"architectural reads of stable normal RAM, not device memory",
+            "evidence":"each path inherits the unit hypotheses and exclusions",
+            "provenance":"generated assembly and audited objects, plus verified relocations for linked images",
+            "tested_separately":["actual inputs","Rust adapter","serial and PC traces"]
+        });
+    }
+    if g.units.values().any(|u| matches!(u.code, Code::Region(_))) {
+        report["regions"] = json!({"trusted":"caller supplies actual RAM bounds, exclusive grant, stable inputs and disjoint stack",
+            "model":"normal architectural execution, little-endian AArch64, no DMA, faults, concurrent changes or revocation",
+            "outside":["native grant provenance","atomic visibility","crash recovery","physical isolation","speculation"]});
+    }
     if t == Target::Boot {
         report["schema"] = json!("zero.boot/1");
         report["assumptions"] = json!([
             "QEMU virt-11.1, one little-endian AArch64 CPU, EL1h, DAIF masked, MMU off",
-            "direct ELF loader, physical RAM, read-only input stable and immutable code",
+            "direct ELF loader, physical RAM, stable metadata and descriptors, exclusive grants, immutable code",
             "A64 semantics, correct parser, verifier and ROBDD, PL011 device responds to each transaction"
         ]);
         report["outside"] = json!([
@@ -205,20 +294,48 @@ pub(super) fn verify(g: &Graph, t: Target, d: &Path, image: Option<&Path>) -> Re
                 entry.size = obj.size;
             }
             linked
-                .unit(key, &bytes, &p)
+                .unit(key, &bytes, &p, checked.get(key).map(|x| &x.1))
                 .map_err(|e| format!("image · {key} · {e}"))?;
             let body = &p.bodies[key];
-            let patches = compare(
+            let proof = &linked.reports[key]["proof"];
+            // On a failed decode we can still identify unaccounted edits
+            // outside BL sites. Only a successful linked proof can authorize BL.
+            let failed = !linked.summaries.contains_key(key);
+            let comparison = compare(
                 body.data(&bytes)?,
                 obj.data(raw)?,
                 obj,
-                &linked.reports[key]["proof"],
-            )
-            .map_err(|e| format!("provenance · {key} · {e}"))?;
+                if failed {
+                    &objects.reports[key]["proof"]
+                } else {
+                    proof
+                },
+            );
+            if matches!(g.units[key].code, Code::View(_) | Code::Region(_))
+                && (failed || comparison.is_err())
+            {
+                return Ok(json!({"certified":false,"issue":proof["issues"],"unit":key,
+                    "image":{"sha256":digest(&bytes)},"linked":linked.reports,
+                    "rules_sha256":crate::rule::rules_hash(),"target":t.triple(),
+                    "provenance":if comparison.is_err() {"refuted"}else{"unproved"},
+                    "difference":comparison.err()}));
+            }
+            let patches = comparison.map_err(|e| format!("provenance · {key} · {e}"))?;
             let r = &objects.reports[key];
+            let primitive = match g.units[key].code {
+                Code::Entry(_) => {
+                    "entry, bounded RAM, direct calls, volatile PL011, terminal waits"
+                }
+                Code::Region(_) => "validated byte copy under a caller grant",
+                Code::View(_) => "bounded little-endian reads, field guards and scalar BL",
+                Code::Leaf(_) => "integer predicate",
+                Code::Calls(_) => {
+                    "frame, u64 arguments, BL, optional conditional selection, restore"
+                }
+            };
             provenance.push(json!({"symbol":key,"section":if t==Target::Mac{"__TEXT,__text"}else{".text"},
                 "source":r["source"],"source_sha256":r["source_sha256"],"assembly_sha256":r["assembly_sha256"],
-                "primitive":if matches!(g.units[key].code,Code::Entry(_)){"entry, bounded RAM, direct calls, volatile PL011, terminal waits"}else if g.units[key].frame()==0{"integer predicate"}else{"frame, u64 arguments, BL, optional conditional selection, restore"},
+                "primitive":primitive,
                 "object":format!("{key}.o"),"object_sha256":r["object_sha256"],"object_body":obj,
                 "linked_body":body,"linked_sha256":linked.reports[key]["sha256"],"relocations":patches,
                 "padding":symbol_size-body.size}));
@@ -228,6 +345,8 @@ pub(super) fn verify(g: &Graph, t: Target, d: &Path, image: Option<&Path>) -> Re
         report["max_stack"] = json!(max);
         report["linked"] = json!(linked.reports);
         report["provenance"] = json!(provenance);
+        report["provenance_verdict"] =
+            json!("proved against supplied objects and allowed relocations");
         if matches!(t, Target::Bare | Target::Boot) {
             let n: usize = p.bodies.values().map(|b| b.size).sum();
             report["autonomy"] = json!({"certified":true,"entry":0,"boot":false,"libraries":[],"unresolved":[],"unattributed_rx_bytes":0,
@@ -235,7 +354,8 @@ pub(super) fn verify(g: &Graph, t: Target, d: &Path, image: Option<&Path>) -> Re
         }
     }
     if image.is_some() && t == Target::Boot {
-        report["scope"] = json!("whole RX, entry and scalar contracts under machine assumptions");
+        report["scope"] =
+            json!("whole RX, entry and reachable contracts under machine assumptions");
         report["autonomy"]["entry"] = report["image"]["container"]["entry"].clone();
         report["autonomy"].as_object_mut().unwrap().remove("boot");
         report["autonomy"]["execution"] = json!("requires separate observation");
@@ -243,4 +363,74 @@ pub(super) fn verify(g: &Graph, t: Target, d: &Path, image: Option<&Path>) -> Re
         report["autonomy"]["before_call_stack"] = json!(g.units["_start"].frame());
     }
     Ok(report)
+}
+
+// Rebase the conditional proof. Only call displacement bits can change.
+// Re-resolve every call, even when the new displacement equals the old one.
+fn transport(
+    object: &Value,
+    body: &Body,
+    data: &[u8],
+    p: &Parsed,
+    done: &BTreeMap<String, Summary>,
+    frame: usize,
+) -> Result<(Value, usize)> {
+    let mut proof = object["proof"].clone();
+    let mut peak = frame;
+    let sites = proof["sites"]
+        .as_array_mut()
+        .ok_or("missing checked sites")?;
+    for site in sites {
+        let off = site["offset"].as_u64().ok_or("invalid site")? as usize;
+        let pc = body.start + off as u64;
+        let word = u32at(data, off)?;
+        ensure(word >> 26 == 37, "linked call is not BL")?;
+        let (key, relays) = machine::resolve(p, machine::branch_target(pc, word)?)?;
+        ensure(
+            site["callee"] == *key,
+            &format!(
+                "call at {pc:#x} · expected {}, reached {key} with a different contract",
+                site["callee"]
+            ),
+        )?;
+        let dep = done.get(key).ok_or("target has no linked proof")?;
+        site["pc"] = json!(pc);
+        site["lr"] = json!(pc + 4);
+        site["relays"] = json!(relays);
+        site["target"] = json!(p.bodies[key].start);
+        site["body_sha256"] = json!(dep.hash);
+        site["summary_sha256"] = json!(dep.id);
+        site["stack_with_callee"] = json!(frame + dep.stack);
+        peak = peak.max(frame + dep.stack);
+    }
+    let instructions = proof["instructions"]
+        .as_array_mut()
+        .ok_or("missing proof steps")?;
+    ensure(
+        data.len() == instructions.len() * 4,
+        "consumer size changed",
+    )?;
+    for (i, item) in instructions.iter_mut().enumerate() {
+        let pc = body.start + i as u64 * 4;
+        let word = u32at(data, i * 4)?;
+        if item["word"] != format!("{word:08x}") {
+            let why = match item["op"].as_str() {
+                Some("restore input" | "pass grant width in X2") => {
+                    "consumer failed to preserve original arguments and granted extent"
+                }
+                _ => "unexplained change to consumer instruction",
+            };
+            ensure(
+                item["word"] == "94000000" && word >> 26 == 37,
+                &format!("at {pc:#x} · {why}"),
+            )?;
+        }
+        item["word"] = json!(format!("{word:08x}"));
+        item["pc"] = json!(pc);
+        if let Some(target) = item["target"].as_u64() {
+            item["target"] = json!(body.start + target);
+        }
+    }
+    proof["transported_from"] = object["summary_sha256"].clone();
+    Ok((proof, peak))
 }

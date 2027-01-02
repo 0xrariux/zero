@@ -1,0 +1,7 @@
+{
+  "name": "messages",
+  "export": "messages.copy_message",
+  "imports": [
+    "regions.copy_checked"
+  ]
+}

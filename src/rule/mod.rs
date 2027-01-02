@@ -40,6 +40,14 @@ pub(crate) fn rules_hash() -> String {
         include_str!("chain/audit.rs"),
         include_str!("../source/chain/entry.rs"),
         include_str!("chain/entry.rs"),
+        include_str!("../source/chain/view.rs"),
+        include_str!("chain/view.rs"),
+        include_str!("chain/view_proof.rs"),
+        include_str!("../source/chain/region.rs"),
+        include_str!("chain/region.rs"),
+        include_str!("chain/region_proof.rs"),
+        include_str!("chain/modules.rs"),
+        include_str!("chain/modules/interface.rs"),
         include_str!("chain/entry_proof.rs")
     ))
 }

@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "name": "messages.copy_message",
+  "role": "payload",
+  "signature": "bytes,bytes,grant->u64",
+  "abi": "a64-ram-v1",
+  "alignment": 8,
+  "limit": 64,
+  "grant": "caller-exclusive",
+  "protect": "whole-source",
+  "effects": "validate-copy-or-refuse",
+  "stack": 80,
+  "layout": {
+    "size": 16,
+    "order": "little",
+    "fields": [
+      [
+        "offset",
+        0,
+        8
+      ],
+      [
+        "length",
+        8,
+        4
+      ],
+      [
+        "kind",
+        12,
+        2
+      ],
+      [
+        "flags",
+        14,
+        2
+      ]
+    ],
+    "validator_sha256": "dc5b3371c2d11597b739909eb0077f7cfbddd6c0327a112ae7dbfa405971f327",
+    "view_sha256": "1b1cb8658435a9e4b578632146cb7884f97c89dfe8f79c8797b7310216c033cb",
+    "offset": [
+      0,
+      8
+    ],
+    "count": [
+      8,
+      4
+    ],
+    "field_source": null
+  },
+  "restrict": null
+}

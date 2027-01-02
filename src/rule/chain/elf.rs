@@ -326,7 +326,12 @@ pub(super) fn parse(b: &[u8], t: Target, units: &Units, object: Option<&str>) ->
                     && s[5] == 0
                     && start == 0
                     && size == 0
-                    && units.contains_key(name)
+                    && (units.contains_key(name)
+                        || object.is_some_and(|key| match &units[key].code {
+                            Code::Region(r) => r.delegate.as_deref() == Some(name),
+                            Code::Entry(e) => e.region.as_deref() == Some(name),
+                            _ => false,
+                        }))
                     && !undef.values().any(|v| v == &name),
                 &format!("unresolved or ambiguous symbol · {name}"),
             )?;
@@ -343,7 +348,7 @@ pub(super) fn parse(b: &[u8], t: Target, units: &Units, object: Option<&str>) ->
                 s[4] == 0x10
                     && s[5] == 0
                     && size == 0
-                    && entry::placement().get(name) == Some(&start)
+                    && entry::placement(units).get(name) == Some(&start)
                     && placements.insert(name, start).is_none(),
                 &format!("invalid or unknown placement symbol · {name}"),
             )?;
@@ -387,7 +392,7 @@ pub(super) fn parse(b: &[u8], t: Target, units: &Units, object: Option<&str>) ->
     )?;
     if boot {
         ensure(
-            placements == entry::placement(),
+            placements == entry::placement(units),
             "incomplete placement symbols",
         )?;
         ensure(
@@ -401,7 +406,7 @@ pub(super) fn parse(b: &[u8], t: Target, units: &Units, object: Option<&str>) ->
                 && entry::TOP.is_multiple_of(16)
                 && entry::TOP <= entry::INPUT
                 && entry::INPUT.is_multiple_of(8)
-                && entry::INPUT + 32 <= entry::RAM_END
+                && entry::INPUT + entry::input_size(units) <= entry::RAM_END
                 && entry::UART + 4096 <= entry::RAM,
             "overlapping, misaligned or overflowing region",
         )?;

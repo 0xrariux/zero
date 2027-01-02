@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Lexer and shared parser for scalar code, direct calls and entry programs.
+//! Lexer and shared parser for scalar code, direct calls, byte views and entry programs.
 use std::collections::HashMap;
 pub(crate) mod chain;
 pub(crate) mod rule;
@@ -52,7 +52,7 @@ fn lex<'a>(file: &str, source: &'a str) -> Result<Vec<Token<'a>>, String> {
             b'!' if rest.starts_with("!=") => 2,
             b'-' if rest.starts_with("->") => 2,
             b'<' | b'>' | b'-' | b'&' | b'[' | b']' | b';' | b'@' | b'+' | b'(' | b')' | b'{'
-            | b'}' | b':' | b',' | b'=' | b'\n' => 1,
+            | b'}' | b'.' | b':' | b',' | b'=' | b'\n' => 1,
             _ => {
                 return Err(format!(
                     "{file}:{line}:{column}: unsupported character or operation '{}'",

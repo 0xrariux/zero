@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-only
+policy fn copy_message(bytes, bytes, grant) -> u64
+
+entry fn _start() -> never {
+    init_stack()
+    let level = current_el()
+    require_eq(level, 1)
+    // The policy profile checks and supplies the three windows and grant.
+    let result = copy_message()
+
+    // Right-aligned status, followed by space, END and LF.
+    let c0 = choose8(result, 32, 32, 84)
+    let c1 = choose8(result, 82, 65, 82)
+    let c2 = choose8(result, 69, 67, 85)
+    let c3 = choose8(result, 74, 67, 78)
+    let c4 = choose8(result, 69, 69, 67)
+    let c5 = choose8(result, 67, 80, 65)
+    let c6 = choose8(result, 84, 84, 84)
+    let c7 = choose8(result, 69, 69, 69)
+    let c8 = choose8(result, 68, 68, 68)
+
+    // PL011 at 24 MHz. Disable, wait for idle, mask interrupts,
+    // set the divisors, select 8N1 with FIFO off, enable TX and UART.
+    write32(48, 0)
+    wait_clear32(24, 3, 4096)
+    write32(56, 0)
+    write32(36, 13)
+    write32(40, 1)
+    write32(44, 96)
+    write32(48, 257)
+
+    wait_clear32(24, 5, 4096)
+    write32(0, c0)
+    wait_clear32(24, 5, 4096)
+    write32(0, c1)
+    wait_clear32(24, 5, 4096)
+    write32(0, c2)
+    wait_clear32(24, 5, 4096)
+    write32(0, c3)
+    wait_clear32(24, 5, 4096)
+    write32(0, c4)
+    wait_clear32(24, 5, 4096)
+    write32(0, c5)
+    wait_clear32(24, 5, 4096)
+    write32(0, c6)
+    wait_clear32(24, 5, 4096)
+    write32(0, c7)
+    wait_clear32(24, 5, 4096)
+    write32(0, c8)
+    wait_clear32(24, 5, 4096)
+    write32(0, 32)
+    wait_clear32(24, 5, 4096)
+    write32(0, 69)
+    wait_clear32(24, 5, 4096)
+    write32(0, 78)
+    wait_clear32(24, 5, 4096)
+    write32(0, 68)
+    wait_clear32(24, 5, 4096)
+    write32(0, 10)
+    wait_clear32(24, 3, 4096)
+    halt(0)
+} on_error {
+    halt(1)
+}
