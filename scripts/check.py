@@ -61,7 +61,7 @@ if not png.startswith(b"\x89PNG\r\n\x1a\n") or png[25:26] != b"\x06":
 if b"tEXtFile\0" in png:
     raise SystemExit("Blender embedded the scene path in the logo")
 
-for directory in ("examples", "scripts", "tests", "design"):
+for directory in ("examples", "scripts", "tests", "design", "tools"):
     for path in Path(directory).rglob("*.sh"):
         subprocess.run(["sh", "-n", str(path)], check=True)
     for path in Path(directory).rglob("*.py"):

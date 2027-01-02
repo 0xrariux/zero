@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-3.0-only
+system fn run kernel {
+    locals i, acc, first, last
+    i = 0
+    acc = 17
+    first = 0xdeadbeef76543210
+    last = 0x1122334455667788
+    unmask()
+loop:
+    acc = (acc * 3) ^ i
+    i = i + 1
+    if i < 12000 goto loop
+    mask()
+    set_sys(CNTP_CTL_EL0, 0)
+    isb()
+    put(state, 5, i)
+    put(state, 6, acc)
+    put(state, 7, first)
+    put(state, 8, last)
+    goto finished
+}

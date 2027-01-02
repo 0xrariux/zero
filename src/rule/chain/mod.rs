@@ -489,6 +489,11 @@ pub(crate) fn single(cmd: &str, path: &str, opts: &[&str], root: Caller) -> Resu
     Ok(())
 }
 
+/// Reuse the same provider validation for a system image's RAM-only import.
+pub(crate) fn system_module(args: &[&str]) -> Result<Value> {
+    modules::execute(args)
+}
+
 pub(crate) fn module_command(args: &[&str]) -> Result<()> {
     let v = modules::execute(args).unwrap_or_else(|why| json!({"certified":false,"issue":why}));
     println!("{}", serde_json::to_string_pretty(&v).unwrap());

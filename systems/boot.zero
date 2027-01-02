@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-only
+system fn _start kernel {
+    locals level
+    stack()
+    level = sys(CurrentEL)
+    if level != 4 goto failed
+    device32(uart_ctrl, 0)
+    wait_clear(uart_flags, 8, 4096)
+    device32(uart_mask, 0)
+    device32(uart_div, 13)
+    device32(uart_frac, 1)
+    device32(uart_line, 96)
+    device32(uart_ctrl, 257)
+    wait_clear(uart_flags, 32, 4096)
+    device32(uart_data, 48 + (level >> 2))
+    goto begin
+}
+system fn finished kernel {
+    wait_clear(uart_flags, 32, 4096)
+    device32(uart_data, 10)
+    wait_clear(uart_flags, 8, 4096)
+    halt()
+}
+system fn failed kernel {
+    halt()
+}

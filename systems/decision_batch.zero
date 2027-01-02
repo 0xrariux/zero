@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Binary sequences in lexicographic order. No timer or application driver.
+system fn begin kernel {
+    put(state, 12, 0)
+    goto reset
+}
+system fn reset kernel {
+    put(state, 0, 0)
+    put(state, 5, 1)
+    put(state, 6, 0)
+    put(state, 7, 0)
+    put(state, 14, 0)
+    goto supply
+}
+system fn supply kernel {
+    put(state, 1, 7 + ((get(state, 12) >> (12 - get(state, 0))) & 1))
+    goto decide
+}
+system fn decided kernel {
+    locals index, bits, offset
+    index = get(state, 0)
+    bits = get(state, 14) | (get(state, 8) << index)
+    put(state, 14, bits)
+    put(state, 0, index + 1)
+    if index < 12 goto supply
+    bits = bits | (get(state, 5) << 13)
+    offset = 4096 + get(state, 12) * 2
+    put8(state, offset, bits)
+    put8(state, offset + 1, bits >> 8)
+    put(state, 12, get(state, 12) + 1)
+    if get(state, 12) < 8192 goto reset
+    goto finished
+}

@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Input words are period, SVC selector (0), journal capacity, first delay,
+// then thirteen unsigned active-tile counts. IRQs publish a monotone count.
+system fn run kernel {
+    locals delay
+    if get(input, 2) > 13 goto failed
+    delay = get(input, 3)
+    if delay > 4096 goto failed
+    put8(arena, 63, 165)
+    put8(arena, 64 + get(input, 2), 90)
+    put(state, 5, 1)
+    unmask()
+pause:
+    if delay == 0 goto await_tick
+    delay = delay - 1
+    goto pause
+}
+system fn await_tick kernel {
+    locals i, tries, seen
+    i = get(state, 0)
+    tries = 100000
+wait:
+    seen = get(state, 2)
+    if seen > i goto consume
+    tries = tries - 1
+    if tries != 0 goto wait
+    mask()
+    put(state, 11, 1)
+    goto stop
+consume:
+    mask()
+    dsb()
+    if seen > 384 goto failed
+    if get(state, 1027 + i * 4) > i goto failed
+    put(state, 64 + i, i + 1)
+    put(state, 96 + i, seen)
+    put(state, 1, get(input, 4 + i))
+    put(state, 32 + i, get(state, 1))
+    goto decide
+}
+system fn decided kernel {
+    locals i, count
+    i = get(state, 0) + 1
+    if get(state, 8) == 0 goto advance
+    count = get(state, 9)
+    if count >= get(input, 2) goto full
+    put(state, 16, i)
+    copy(state, 128, arena, 64 + count, 1)
+    if argument(0) != 1 goto failed
+    if get8(arena, 64 + count) != i goto failed
+    put(state, 9, count + 1)
+    goto advance
+full:
+    put(state, 10, get(state, 10) + 1)
+advance:
+    put(state, 0, i)
+    if i == 13 goto stop
+    dsb()
+    unmask()
+    goto await_tick
+}
+system fn stop kernel {
+    set_sys(CNTP_CTL_EL0, 0)
+    isb()
+    goto finished
+}

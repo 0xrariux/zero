@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-3.0-only
+system fn begin kernel {
+    set_sys(VBAR_EL1, 0x40210000)
+    isb()
+    set_sys(CPACR_EL1, 0)
+    isb()
+    if get(input, 1) != 0 goto other
+    svc(7)
+    goto configure
+other:
+    svc(8)
+    goto finished
+}
+system fn synchronous kernel {
+    capture()
+    if get(frame, 34) >> 26 != 21 goto failed
+    put(state, 3, get(frame, 34) & 65535)
+    if get(state, 3) == 7 goto interrupted
+    put(state, 4, 1)
+    goto interrupted
+}
+system fn interrupted kernel {
+    resume()
+}

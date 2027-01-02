@@ -1,0 +1,37 @@
+{
+  "stage": 20,
+  "imports": {
+    "boot": [
+      "halt",
+      "mmio32.r:uart_flags",
+      "mmio32.w:uart_ctrl",
+      "mmio32.w:uart_data",
+      "mmio32.w:uart_div",
+      "mmio32.w:uart_frac",
+      "mmio32.w:uart_line",
+      "mmio32.w:uart_mask",
+      "mrs:CurrentEL",
+      "stack",
+      "tail:begin"
+    ],
+    "context": [
+      "isb",
+      "mrs:CurrentEL",
+      "mrs:VBAR_EL1",
+      "msr:VBAR_EL1",
+      "tail:finished",
+      "write:state"
+    ]
+  },
+  "order": [
+    "boot",
+    "context"
+  ],
+  "domains": {
+    "_start": "kernel",
+    "finished": "kernel",
+    "failed": "kernel",
+    "begin": "kernel"
+  },
+  "stack_bytes": 16384
+}

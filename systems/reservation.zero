@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-3.0-only
+storage rodata 0xcafe
+storage data 0xa123
+storage bss 4096
+system fn begin kernel {
+    locals i, cursor, count, base, attempt, poison
+    if get(data, 0) != 0xa123 goto failed
+    if get(rodata, 0) != 0xcafe goto failed
+    poison = get(input, 1)
+    i = 0
+dirty:
+    put(bss, i, poison)
+    i = i + 1
+    if i < 512 goto dirty
+    put(state, 0, get(bss, 511))
+    i = 0
+clear:
+    put(bss, i, 0)
+    i = i + 1
+    if i < 512 goto clear
+    count = get(input, 0)
+    if count > 64 goto failed
+    if count == 0 goto failed
+    if count & 15 != 0 goto failed
+    cursor = 4096 - count - 5
+    put8(arena, cursor - 1, 123)
+    attempt = 0
+reserve:
+    if cursor > 0xfffffffffffffff0 goto exhausted
+    if cursor > 4096 goto exhausted
+    base = (cursor + 15) & 0xfffffffffffffff0
+    if count > 4096 - base goto exhausted
+    if attempt != 0 goto failed
+    copy(input, 16, arena, base, count)
+    if argument(0) != 1 goto failed
+    cursor = base + count
+    put(state, 1, base)
+    put(state, 2, cursor)
+    if get(input, 10) == 0 goto again
+    cursor = get(input, 10)
+    if cursor <= 0xfffffffffffffff0 goto failed
+again:
+    attempt = 1
+    goto reserve
+exhausted:
+    if attempt != 1 goto failed
+    put(state, 3, cursor)
+    if get(data, 0) != 0xa123 goto failed
+    goto finished
+}
