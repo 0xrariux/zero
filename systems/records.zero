@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Two private word records. Data word zero is an untrusted target tag.
+system fn records service {
+    locals id, method, n, status, value
+again:
+    svc(41)
+    id = argument(1)
+    method = argument(2)
+    n = argument(3)
+    if id > 1 goto invalid
+    value = get(local, 128 + id)
+    status = 0
+    if method == 1 goto reply
+    if method != 2 goto invalid
+    if n != 16 goto invalid
+    if get(local, 64) != id goto invalid
+    value = get(local, 65)
+    put(local, 128 + id, value)
+    goto reply
+invalid:
+    status = 16
+    value = 0
+reply:
+    invoke(42, status, value, 0, 0, 0)
+    goto again
+}

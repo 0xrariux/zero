@@ -185,6 +185,22 @@ fn verify(
             let w = u32::from_le_bytes(take(actual, 4 * j)?);
             let before = u32::from_le_bytes(take(original, 4 * j)?);
             let pc = address + 4 * j as u64;
+            if s != "kernel" {
+                // User code has no stack operations or privileged control flow.
+                let fp = w >> 25 & 7 == 7 || w & 0x0e000000 == 0x0c000000;
+                if (fp && !(w == 0x9e6703e0 && op == "fmov d0, xzr"))
+                    || op.contains("sp,")
+                    || op.contains("[sp")
+                    || op.ends_with(", sp")
+                    || op.starts_with("msr ")
+                    || op.starts_with("mrs ")
+                    || op.starts_with("tlbi ")
+                    || op.starts_with("bl ")
+                    || op == "eret"
+                {
+                    return Err(format!("{loc}: invalid user instruction"));
+                }
+            }
             let mut ok = before == w;
             if let Some((kind, target)) = op.split_once(' ')
                 && (kind == "b" || kind == "bl" || kind.starts_with("b."))
@@ -330,23 +346,45 @@ pub(super) fn compile(manifest: &Path, dir: &Path) -> Result<Value> {
     *sizes.get_mut("kernel").unwrap() += provider.len() as u64;
     let (ld, names) = script(&p.platform, &sizes)?;
     save(dir, "layout.ld", ld)?;
-    save(dir, "system.s", &obj.text)?;
-    run(
-        dir,
-        "clang",
-        &[
-            "-target",
-            "aarch64-none-elf",
-            "-c",
-            "system.s",
-            "-o",
-            "system.o",
-        ],
-    )?;
-    let files = Map::from([(
-        "system".into(),
-        fs::read(dir.join("system.o")).map_err(err)?,
-    )]);
+    let mut parts: Map<String, String> = Map::new();
+    if p.users() {
+        // The emitter owns all section directives. No user assembly is accepted.
+        for block in obj
+            .text
+            .split_inclusive('\n')
+            .scan(String::new(), |sec, line| {
+                if let Some(header) = line.strip_prefix(".section ") {
+                    *sec = header.split(',').next().unwrap().to_string();
+                }
+                Some((sec.clone(), line))
+            })
+        {
+            let name = block
+                .0
+                .strip_prefix(".text.")
+                .filter(|s| *s != "kernel")
+                .unwrap_or("system");
+            parts.entry(name.to_string()).or_default().push_str(block.1);
+        }
+    } else {
+        parts.insert("system".into(), obj.text.clone());
+    }
+    let mut files = Map::new();
+    for (name, asm) in parts {
+        let file = format!("{name}.s");
+        let output = format!("{name}.o");
+        save(dir, &file, asm)?;
+        run(
+            dir,
+            "clang",
+            &["-target", "aarch64-none-elf", "-c", &file, "-o", &output],
+        )?;
+        files.insert(name, fs::read(dir.join(output)).map_err(err)?);
+    }
+    let objects = files
+        .keys()
+        .map(|name| format!("{name}.o"))
+        .collect::<Vec<_>>();
     let mut args = vec![
         "-flavor",
         "gnu",
@@ -361,7 +399,7 @@ pub(super) fn compile(manifest: &Path, dir: &Path) -> Result<Value> {
         "-T",
         "layout.ld",
     ];
-    args.push("system.o");
+    args.extend(objects.iter().map(String::as_str));
     if !provider.is_empty() {
         args.push("provider/copy_checked.o")
     }
@@ -386,8 +424,11 @@ pub(super) fn compile(manifest: &Path, dir: &Path) -> Result<Value> {
     save(dir, "flow.json", serde_json::to_vec_pretty(&flow).unwrap())?;
     let mut spans = Vec::new();
     let kernel = p.platform.area("kernel").0;
-    for (i, (_, _, loc, _)) in obj.lines.iter().enumerate() {
-        spans.push(json!({"pc":kernel+4*i as u64,"bytes":4,"kind":"code","source":loc}));
+    let mut pcs = Map::new();
+    for (sec, _, loc, _) in &obj.lines {
+        let pc = pcs.entry(sec).or_insert(p.platform.area(sec).0);
+        spans.push(json!({"pc":*pc,"bytes":4,"kind":"code","source":loc}));
+        *pc += 4;
     }
     if !provider.is_empty() {
         spans.push(json!({"pc":kernel+obj.sections["kernel"],"bytes":provider.len(),"kind":"verified leaf","source":"import/copy_checked.zero"}));
@@ -452,6 +493,16 @@ pub(super) fn audit(manifest: &Path, dir: &Path) -> Result<Value> {
             "provider.ld",
             "verified.json",
         ])
+    }
+    for k in record["objects"].as_object().unwrap().keys() {
+        for ext in ["s", "o"] {
+            let name = format!("{k}.{ext}");
+            if fs::read(dir.join(&name)).map_err(err)?
+                != fs::read(fresh.join(&name)).map_err(err)?
+            {
+                return Err(format!("stale or modified {name}"));
+            }
+        }
     }
     for file in artifacts {
         if fs::read(dir.join(file)).map_err(err)? != fs::read(fresh.join(file)).map_err(err)? {

@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Accepted bytes are immutable. Queue states 0 empty, 1 queued, 2 in service.
+system fn drain kernel {
+    if get(state, 24) != 1 goto invalid
+    if get(state, 25) != get(state, 0) goto invalid
+    if get(state, 0) != 0 goto dispatch
+    if get(state, 20) != 2 goto dispatch
+    if get(state, 27) == 0 goto dispatch
+    // Last generation. Retire permanently before delivering the accepted copy.
+    put(state, 21, 0)
+    put(state, 22, 0)
+    put(state, 34, 1)
+dispatch:
+    put(state, 16 + get(state, 0), 1)
+    put(state, 18, 0)
+    goto store
+}
+system fn receive kernel {
+    if get(state, 0) != 2 goto invalid
+    if get(state, 23) == 0 goto closed
+    if get(state, 24) != 1 goto invalid
+    if get(tables, 20496) != 0x60000042020743 goto failed
+    copy(state, 512, backing, 131584, get(state, 27))
+    if argument(0) != 1 goto failed
+    put(frame, 1, get(state, 26))
+    put(frame, 2, get(state, 27))
+    put(state, 24, 2)
+    goto report
+}
+system fn complete kernel {
+    if get(state, 0) != 2 goto failed
+    if get(state, 24) != 2 goto failed
+    put(state, 24, 0)
+    put(state, 16 + get(state, 25), 0)
+    if get(state, 25) == 0 goto sleep
+    if get(state, 20) == 2 goto close
+    // First B commit is the authority's rotation point, including children.
+    put(state, 21, 0)
+    put(state, 22, 0)
+    put(state, 20, 2)
+    put(state, 21, 2)
+sleep:
+    put(state, 18, 1)
+    goto report
+close:
+    put(state, 23, 0)
+    put(state, 18, 2)
+    goto report
+}
+system fn handover kernel {
+    locals t
+    t = get(state, 0)
+    if get(state, 24) != 0 goto full
+    if get(state, 16 + (t ^ 1)) != 1 goto invalid
+    put(state, 16 + t, 1)
+    put(state, 16 + (t ^ 1), 0)
+    goto store
+}
+system fn end_client kernel {
+    if get(state, 24) != 0 goto full
+    put(state, 16 + get(state, 0), 2)
+    if get(state, 0) != 0 goto store
+    put(state, 17, 0)
+    goto store
+}
+system fn idle kernel {
+    if get(state, 16) != 2 goto failed
+    if get(state, 17) != 2 goto failed
+    if get(state, 18) != 2 goto failed
+    goto leave
+}

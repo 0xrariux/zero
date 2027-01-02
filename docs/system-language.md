@@ -1,12 +1,13 @@
-# Writing an EL1 system unit
+# Writing a system unit
 
 Use the same `zero` binary as for the [RAM profiles](language.md).
 A [manifest](../systems/22.json) lists adjacent Zero units in `order`,
-function names and their `kernel` domain in `domains`, the exact direct
+function names and their domain in `domains`, the exact direct
 effects of each unit in `imports`, and usable `stack_bytes` below a fixed
 top. The optional `ordinary` list restricts named units to RAM operations
 and tails whose transitive effects also fit that subset. This is a static
-restriction on trusted EL1 code. Hardware privilege stays the same.
+restriction on trusted EL1 code unless the unit is explicitly localized
+as described below.
 `stage` is a label. The compiler does not dispatch on it.
 
 ```sh
@@ -28,7 +29,8 @@ profile has no scalar interpreter or raw instruction escape.
 
 ```text
 unit      = (function | storage | vectors)+
-function  = "system fn" name "kernel" "{" ["locals" names] statement+ "}"
+function  = "system fn" name domain "{" ["locals" names] statement+ "}"
+domain    = "kernel" | "a" | "b" | "service"
 storage   = "storage" ("rodata" | "data" | "bss") integer
 vectors   = "vectors" name{16}
 statement = name "=" expr | name ":" | ["if" expr relation expr] "goto" name
@@ -55,8 +57,8 @@ register pressure. Definite assignment and termination are left to the author.
 | Source | Meaning and checks |
 | --- | --- |
 | `storage data n`, `storage rodata n`, `storage bss 4096` | One little-endian word each for data and constants, one 4 KiB NOBITS area. Declare each at most once and import its reserve effect. |
-| `get(bank,i)`, `put(bank,i,v)` | Aligned 64-bit load or store by word index. Banks are state, arena, input, data, rodata, bss and frame. Input, rodata and frame are read-only. Frame reads require live capture. |
-| `get8(bank,i)`, `put8(bank,i,v)` | Byte indexing, zero extension on read and low byte on store. All banks check literal bounds statically. Dynamic indices branch to `failed` on overflow of the window before scaling. |
+| `get(bank,i)`, `put(bank,i,v)` | Aligned 64-bit load or store by word index. Banks are state, arena, input, data, rodata, bss and frame. Input and rodata are read-only. Frame access requires a live frame. Only a kernel with EL0 tasks can write a captured frame. |
+| `get8(bank,i)`, `put8(bank,i,v)` | Byte indexing, zero extension on read and low byte on store. All banks check literal bounds statically. Out-of-range dynamic indices branch to `failed` in EL1 or a local BRK in EL0 before scaling. |
 | `copy(src,a,dst,b,n)`, `argument(i)` | Read and write separate banks at byte offsets a and b. Present both clamped remainders to the 64-byte grant provider. Read X0–X7 by literal index, including status in X0. |
 | `stack()`, `halt()` | Set SP_EL1 to the aligned top at entry. A masked terminal loop waits with WFI and branches back. |
 | `sys(k)`, `set_sys(k,v)` | MRS or MSR of the listed fields. Every explicit setter must be immediately followed by `isb()`. |
@@ -84,5 +86,40 @@ A missing effect gives `stale authority or undeclared effect`. An absent
 synchronization gives `missing ISB`. Invalid port direction, storage extent,
 argument count, vector sequence, transitive privilege and stack reserve
 produce separate errors. Run the [frontend checks](../tests/system_profile.py)
-and [linked challenges](../tests/system_stages.py) for examples. Unsupported
-domains, MMU operations and SIMD instructions are outside this profile.
+and [linked challenges](../tests/system_stages.py) for examples. Other domains, arbitrary MMU formats and general SIMD instructions
+are outside this profile.
+
+## User compositions
+
+Use the [two-client example](../systems/25.json) or the
+[service guide](services.md). The domain is a property of the checked
+function. Cross-domain tails fail, including a tail through a helper.
+A declared import never grants access to a forbidden bank or instruction.
+The checker compares direct effects with the manifest and follows tail
+calls for transitive authority. The compiler emits separate relocatable
+objects for the kernel, A, B and optional service. Entry is the first
+function in each user section. Labels and branches stay within a role.
+Only EL1 has access to `tables`, `contexts` and `backing`.
+
+| Form | Scope, effect and lowering |
+| --- | --- |
+| `get(local,i)` and `put(private_stack,i,v)` | User loads and stores, including the byte variants. Local has 1,024 words, private_stack 512 and B alone has 512 words in extra. Imports record bank and direction. |
+| `invoke(n,a,b,c,d,e)` | EL0 evaluates five saved operands into X0–X4 and emits SVC with literal n. Import `svc`. Save volatile incoming arguments in locals first. At most nine locals here. See [the ABI](ipc.md). |
+| `probe(address,read)`, `write` or `execute` and `fp_probe()` | EL0 fault fixtures. Only listed literal targets are accepted. Generate a load, store of zero, indirect branch or a single trapped FMOV. Declare the probe effect. These operations need the tested page and CPACR settings. |
+| `new_frame()` and `release_frame()` | EL1 adjusts SP by one context. A second allocation or unmatched release fails flow analysis. Capture and resume use SP_EL0, ELR, SPSR, ESR and FAR plus X0–X30. |
+| `set_sys(TTBR0_EL1,root)` and `invalidate()` | EL1 checks a 64 KiB-aligned root in the table window, writes TTBR0 and uses TLBI VMALLE1. The synchronization sequence is checked. |
+| `enable_mmu()` | EL1 sets SCTLR_EL1.M with MRS, ORR and MSR. The MAIR and TCR setters allow only the constants of the [page policy](kernel.md). Explicit `mrs:` and `msr:` imports describe register access. |
+
+An optional `local_units` map binds an ordinary RAM unit to a user role.
+For example, mapping `decision` to `a` rebinds its `state` bank to
+`local` before checking the effects and its domain. Its continuation
+may use SVC. This never grants kernel privileges. Use
+`python3 -B tests/domains.py` to see refusals for indirect tails,
+privileged operations, bank bounds, probes and register arguments.
+
+The linked audit checks section placement, full image binding, instruction
+provenance and call relocation, vector targets, control flow and stack
+accounting. The host checks installed tables, exception records, observed
+choices and service effects separately. Matching instructions alone
+cannot establish the meaning of arbitrary register values, page tables
+or handler policies.

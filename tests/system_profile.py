@@ -2,10 +2,10 @@
 """Host-only checks of authority, syntax and the RAM profile."""
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ZERO = ROOT / "target/release/zero"
@@ -14,9 +14,14 @@ if not __debug__:
     raise SystemExit("Enable assertions")
 
 
-def command(*args, why=None, env=None):
+def command(*args, why=None, env=None, cwd=None, zero=ZERO):
     r = subprocess.run(
-        [ZERO, "system", *args], capture_output=True, env=env, text=True, timeout=45
+        [zero, "system", *args],
+        cwd=cwd,
+        capture_output=True,
+        env=env,
+        text=True,
+        timeout=45,
     )
     if why is not None:
         assert r.returncode > 0 and why in r.stderr and "panicked" not in r.stderr, (

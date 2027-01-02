@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Slot 0 belongs to A. Slots 1 and 2 belong to B. Slot 2 derives from 0.
+// Words 20..24 are generation, mask, derived generation, channel, queue.
+// A channel of 1 names the service and 0 denotes closure.
+system fn begin kernel {
+    put(state, 14, 3)
+    goto translate
+}
+system fn policy kernel {
+    put(state, 18, 1)
+    put(state, 20, 1)
+    put(state, 21, 7)
+    put(state, 23, 1)
+    copy(input, 16, backing, 4080, 64)
+    if argument(0) != 1 goto failed
+    copy(input, 80, backing, 69616, 64)
+    if argument(0) != 1 goto failed
+    if get(input, 1) == 1 goto absent
+    if get(input, 1) != 2 goto configure
+    put(state, 0, 1)
+    goto configure
+absent:
+    put(state, 23, 0)
+    put(state, 18, 2)
+    goto configure
+}
+system fn exception kernel {
+    locals cause, op
+    cause = get(frame, 34)
+    if cause == 0x92000007 goto fault
+    if cause >> 26 != 21 goto failed
+    op = cause & 65535
+    put(state, 32, op)
+    put(state, 31, 0)
+    if op == 10 goto send
+    if op == 11 goto receive
+    if op == 12 goto complete
+    if get(state, 0) > 1 goto failed
+    if op == 13 goto drain
+    if op == 14 goto delegate
+    if op == 15 goto handover
+    if op == 16 goto park
+    if op == 18 goto end_client
+    goto failed
+park:
+    if get(state, 0) != 1 goto failed
+    if get(state, 16) != 0 goto return_user
+    put(state, 17, 1)
+    goto store
+fault:
+    if get(state, 0) != 0 goto failed
+    if get(frame, 35) != 0x41030000 goto failed
+    if get(state, 24) != 0 goto failed
+    put(state, 16, 3)
+    put(state, 17, 0)
+    put(state, 21, 0)
+    put(state, 22, 0)
+    goto restart_a
+}
+system fn delegate kernel {
+    locals mask
+    if get(state, 0) != 0 goto invalid
+    if get(frame, 0) != 0 goto invalid
+    if get(frame, 1) != get(state, 20) goto stale
+    if get(state, 21) & 4 == 0 goto denied
+    mask = get(frame, 2)
+    if mask != 1 goto denied
+    if get(state, 21) & mask != mask goto denied
+    if get(state, 22) != 0 goto full
+    put(state, 22, get(state, 20))
+    goto report
+}
+system fn send kernel {
+    locals task, slot, gen, doc, off, count, base, pte, index
+    task = get(state, 0)
+    if task > 1 goto invalid
+    if get(state, 23) == 0 goto closed
+    slot = get(frame, 0)
+    gen = get(frame, 1)
+    doc = get(frame, 2)
+    off = get(frame, 3)
+    count = get(frame, 4)
+    if task == 0 goto client_a
+    if slot == 2 goto derived
+    if slot != 1 goto invalid
+    if gen != 1 goto stale
+    if doc != 1 goto denied
+    goto bounds
+derived:
+    if get(state, 22) == 0 goto stale
+    if get(state, 22) != gen goto stale
+    if gen != get(state, 20) goto stale
+    goto denied
+client_a:
+    if slot != 0 goto invalid
+    if gen != get(state, 20) goto stale
+    if get(state, 21) == 0 goto stale
+    if get(state, 21) & 2 == 0 goto denied
+    if doc != 0 goto denied
+bounds:
+    if count > 64 goto large
+    if off > 8192 goto truncated
+    if count > 8192 - off goto truncated
+    base = task << 16
+    index = task * 8192 + 4112
+    pte = 0x60000042000743 + base
+    if get(tables, index) != pte goto failed
+    if get(tables, index + 1) != pte + 4096 goto failed
+    if count == 0 goto capacity
+    if get8(backing, base + off) != doc goto mismatch
+capacity:
+    if get(state, 24) != 0 goto full
+    copy(backing, base + off, state, 512, count)
+    if argument(0) != 1 goto failed
+    put(state, 25, task)
+    put(state, 26, doc)
+    put(state, 27, count)
+    put(state, 24, 1)
+    goto report
+}
+system fn invalid kernel {
+    put(state, 31, 1)
+    goto report
+}
+system fn stale kernel {
+    put(state, 31, 2)
+    goto report
+}
+system fn denied kernel {
+    put(state, 31, 3)
+    goto report
+}
+system fn mismatch kernel {
+    put(state, 31, 4)
+    goto report
+}
+system fn full kernel {
+    put(state, 31, 5)
+    goto report
+}
+system fn large kernel {
+    put(state, 31, 6)
+    goto report
+}
+system fn truncated kernel {
+    put(state, 31, 7)
+    goto report
+}
+system fn closed kernel {
+    put(state, 31, 8)
+    goto report
+}
+// Log every response and both actual documents from the isolated observer.
+system fn report kernel {
+    locals n, i, offset
+    n = get(state, 33)
+    if n >= 44 goto failed
+    offset = 2700 + n * 48
+    put(state, offset, get(state, 32))
+    put(state, offset + 1, get(state, 0))
+    put(state, offset + 2, get(state, 31))
+    i = 0
+args:
+    put(state, offset + 3 + i, get(frame, i))
+    put(state, offset + 8 + i, get(state, 20 + i))
+    i = i + 1
+    if i < 5 goto args
+    i = 0
+docs:
+    put(state, offset + 13 + i, get(backing, 16512 + i))
+    i = i + 1
+    if i < 18 goto docs
+    i = 0
+observe:
+    put(state, offset + 31 + i, get(state, 64 + i))
+    put(state, offset + 39 + i, get(backing, 16448 + i))
+    i = i + 1
+    if i < 8 goto observe
+    put(state, 33, n + 1)
+    put(frame, 0, get(state, 31))
+    if get(state, 32) == 12 goto store
+    goto return_user
+}

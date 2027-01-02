@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-only
+system fn begin kernel {
+    put(state, 14, 2)
+    goto translate
+}
+system fn policy kernel {
+    goto configure
+}
+system fn exception kernel {
+    locals task, cause
+    task = get(state, 0)
+    cause = get(frame, 34)
+    if cause == 0x56000001 goto end
+    if cause == 0x56000002 goto block
+    if cause != 0x92000007 goto failed
+    if task != 0 goto failed
+    if get(frame, 35) != 0x41030000 goto failed
+    if get(input, 0) == 0 goto control
+    if get(state, 17) != 1 goto failed
+    goto recover
+control:
+    if get(backing, 8192) != 0 goto failed
+recover:
+    put(state, 16, 3)
+    put(state, 17, 0)
+    put(state, 4, get(backing, 8192))
+    put(state, 5, get(backing, 0))
+    put(state, 6, get(frame, 20))
+    goto restart_a
+block:
+    if task != 1 goto failed
+    if get(input, 0) == 0 goto return_user
+    put(state, 17, 1)
+    goto store
+end:
+    put(state, 16 + task, 2)
+    goto store
+}
+system fn idle kernel {
+    if get(state, 16) != 2 goto failed
+    if get(state, 17) != 2 goto failed
+    goto leave
+}
+system fn calculate_a a {
+    locals i, acc, generation, guard
+    generation = argument(0)
+    if get(local, 0) != 0 goto invalid
+    if get(private_stack, 511) != 0 goto invalid
+    guard = 0x101010105555aaaa
+    put(private_stack, 511, guard)
+    i = 0
+    acc = 31
+compute:
+    acc = (acc ^ i) * 5
+    i = i + 1
+    put(local, 0, i)
+    if i < 12000 goto compute
+    if generation == 1 goto done
+    probe(0x41030000, read)
+invalid:
+    svc(99)
+done:
+    if get(private_stack, 511) != guard goto invalid
+    put(local, 1, acc)
+    put(local, 2, generation)
+    svc(1)
+    goto invalid
+}
+system fn calculate_b b {
+    locals i, acc, guard
+    i = 0
+    acc = 71
+    guard = 0x1234fedc43210000
+    put(private_stack, 511, guard)
+compute:
+    acc = acc + i
+    i = i + 1
+    put(local, 0, i)
+    if i != 3000 goto more
+    svc(2)
+more:
+    if i < 24000 goto compute
+    if get(private_stack, 511) != guard goto invalid
+    put(local, 1, acc)
+    svc(1)
+invalid:
+    svc(99)
+    goto invalid
+}

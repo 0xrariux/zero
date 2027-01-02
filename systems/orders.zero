@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// An order is input data. EL0 requests operations, EL1 dispatches them.
+system fn customer a {
+    locals i, op, status, retry
+    if argument(0) == 1 goto restart
+    put(local, 48, get(local, 38))
+    invoke(50, 0, 1, 0, 384, 8)
+    if argument(0) != 0 goto broken
+    put(local, 48, get(local, 39))
+    if get(local, 40) != 0 goto loss
+    i = 0
+    retry = 0
+next:
+    op = get(local, 32 + i)
+    if op == 80 goto pending
+    if op == 84 goto old
+    if op == 70 goto fresh
+    invoke(54, op, 0, 0, 0, 0)
+    goto record
+pending:
+    svc(51)
+    put(local, 90, argument(1))
+    goto record
+old:
+    invoke(50, 0, 1, 0, 384, 8)
+    goto record
+fresh:
+    invoke(50, 0, 2, 2, 384, 8)
+    if argument(0) != 5 goto record
+    retry = 1
+record:
+    status = argument(0)
+    put(local, 64 + i, status)
+    put(local, 72 + i, op)
+    i = i + 1
+    if i < 6 goto next
+    if retry == 0 goto drain
+    invoke(50, 0, 2, 2, 384, 8)
+    if argument(0) != 0 goto broken
+drain:
+    svc(51)
+    if argument(0) != 0 goto broken
+    put(local, 91, argument(1))
+    // Retire generation two. Neither generation can come back.
+    invoke(54, 82, 0, 0, 0, 0)
+    put(local, 92, argument(0))
+    invoke(54, 78, 0, 0, 0, 0)
+    put(local, 93, argument(0))
+    invoke(50, 0, 2, 2, 384, 8)
+    put(local, 94, argument(0))
+    goto exit
+loss:
+    svc(51)
+    put(local, 95, argument(0))
+    invoke(50, 0, 1, 0, 384, 8)
+    put(local, 96, argument(0))
+    goto exit
+restart:
+    put(local, 97, argument(0))
+    put(local, 98, argument(1))
+exit:
+    svc(57)
+broken:
+    svc(99)
+    goto broken
+}
+system fn controller b {
+    locals op, status
+next:
+    op = argument(0)
+    if op == 82 goto revoke
+    if op == 78 goto rotate
+    if op != 66 goto broken
+    invoke(50, 1, 1, 1, 0, 8)
+    if argument(0) != 0 goto broken
+    svc(51)
+    put(local, 1, argument(1))
+    goto respond
+revoke:
+    svc(55)
+    goto respond
+rotate:
+    svc(56)
+respond:
+    status = argument(0)
+    invoke(54, status, 0, 0, 0, 0)
+    goto next
+broken:
+    svc(99)
+    goto broken
+}

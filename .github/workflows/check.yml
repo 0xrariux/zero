@@ -37,6 +37,7 @@ jobs:
       - run: clang --version
       - run: sh scripts/modules.sh quick
       - run: python3 -B tests/system_profile.py
+      - run: python3 -B tests/domains.py
 
   apple-and-qemu:
     runs-on: macos-15
@@ -58,6 +59,13 @@ jobs:
         run: sh scripts/irq.sh
       - name: Drive the sensor with the physical timer in QEMU and compare 8192 decisions
         run: sh scripts/tick.sh test
+      - name: Check EL0 faults, preemption and two documents
+        run: sh scripts/lab.sh quick
+      - name: Revoke before and after slot reuse
+        run: sh scripts/lab.sh orders
+      - run: sh scripts/service.sh counters
+      - name: Compare detection with delivery after revocation
+        run: sh scripts/alerts.sh
       - run: sh scripts/try.sh
       - run: sh scripts/embedded.sh macos
       - run: sh scripts/system.sh
@@ -91,3 +99,4 @@ jobs:
       - run: sh scripts/regions.sh native
       - run: sh scripts/modules.sh native
       - run: python3 -B tests/system_profile.py
+      - run: python3 -B tests/domains.py

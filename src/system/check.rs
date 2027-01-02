@@ -27,10 +27,22 @@ impl Context<'_> {
     }
     fn bank(&mut self, target: &Expr, write: bool) -> Result<()> {
         let key = target.name()?;
-        let valid = matches!(
-            key,
-            "state" | "frame" | "input" | "arena" | "rodata" | "data" | "bss"
-        );
+        let valid = match self.f.domain.as_str() {
+            "kernel" => matches!(
+                key,
+                "state"
+                    | "contexts"
+                    | "frame"
+                    | "input"
+                    | "arena"
+                    | "backing"
+                    | "tables"
+                    | "rodata"
+                    | "data"
+                    | "bss"
+            ),
+            role => matches!(key, "local" | "private_stack") || (role == "b" && key == "extra"),
+        };
         if matches!(key, "rodata" | "data" | "bss")
             && !self
                 .program
@@ -40,7 +52,11 @@ impl Context<'_> {
         {
             return Err(format!("missing storage declaration for {key}"));
         }
-        if !valid || (write && matches!(key, "input" | "rodata" | "frame")) {
+        if !valid
+            || (!self.program.users() && matches!(key, "contexts" | "backing" | "tables"))
+            || (write
+                && (matches!(key, "input" | "rodata") || key == "frame" && !self.program.users()))
+        {
             return Err(format!("denied or read-only window {key}"));
         }
         self.direct
@@ -56,8 +72,11 @@ impl Context<'_> {
             }
         }
         if index.literal().is_err() {
-            self.implicit
-                .insert("dynamic bound, branch to failed on violation".into());
+            self.implicit.insert(if self.f.domain == "kernel" {
+                "dynamic bound, branch to failed on violation".into()
+            } else {
+                "dynamic bound, local BRK on violation".into()
+            });
         }
         self.word(index, depth)
     }
@@ -93,7 +112,11 @@ impl Context<'_> {
                     if matches!(
                         k.name()?,
                         "CurrentEL" | "VBAR_EL1" | "CNTFRQ_EL0" | "CNTP_CTL_EL0"
-                    ) =>
+                    ) || (self.program.users()
+                        && matches!(
+                            k.name()?,
+                            "SCTLR_EL1" | "TTBR0_EL1" | "CPACR_EL1" | "TCR_EL1" | "MAIR_EL1"
+                        )) =>
                 {
                     self.privileged(&format!("mrs:{}", k.name()?))
                 }
@@ -106,7 +129,9 @@ impl Context<'_> {
     fn action(&mut self, n: &str, args: &[Expr]) -> Result<()> {
         let effect = match n {
             "mask" | "unmask" => Some("write DAIF.I"),
-            "stack" => Some("write SP_EL1"),
+            "stack" | "release_frame" | "new_frame" => Some("write SP_EL1"),
+            "invalidate" => Some("invalidate EL1 stage 1 translations"),
+            "probe" | "fp_probe" => Some("test only, may fault synchronously"),
             "halt" => Some("wait, no normal return"),
             "guard_frame" => {
                 Some("read SP_EL1, clobber TPIDR_EL1 and NZCV, branch to failed on nesting")
@@ -146,6 +171,9 @@ impl Context<'_> {
                     "VBAR_EL1" if value.literal()? == self.program.platform.area("vectors").0 => (),
                     "CPACR_EL1" if value.literal()? == 0 => (),
                     "CNTP_CTL_EL0" if value.literal()? <= 1 => (),
+                    "TTBR0_EL1" if self.program.users() => (),
+                    "MAIR_EL1" if self.program.users() && value.literal()? == 0x4ff => (),
+                    "TCR_EL1" if self.program.users() && value.literal()? == 0x200803519 => (),
                     "CNTP_TVAL_EL0"
                         if value.literal().is_err()
                             || (1..=0x7fff_ffff).contains(&value.literal()?) => {}
@@ -158,11 +186,26 @@ impl Context<'_> {
                 self.implicit.insert("synchronous exception".into());
                 Ok(())
             }
+            ("invoke", [code, rest @ ..])
+                if rest.len() == 5 && code.literal()? < 65536 && self.f.domain != "kernel" =>
+            {
+                if self.f.locals > 9 || rest.iter().any(Expr::volatile) {
+                    return Err("save incoming arguments before invoke".into());
+                }
+                for e in rest {
+                    self.word(e, 9)?
+                }
+                self.direct.insert("svc".into());
+                self.implicit
+                    .insert("arguments X0-X4 and synchronous exception".into());
+                Ok(())
+            }
             ("copy", [src, start, dst, offset, count]) => {
                 self.privileged("transfer")?;
                 if src.name()? == dst.name()?
                     || self.f.locals > 9
                     || src.name()? == "frame"
+                    || dst.name()? == "frame"
                     || args.iter().any(Expr::volatile)
                 {
                     return Err("copy requires disjoint banks and saved operands".into());
@@ -187,11 +230,43 @@ impl Context<'_> {
                 }
                 Ok(())
             }
+            ("probe", [addr, kind]) if self.f.domain != "kernel" => {
+                let mode = kind.name()?;
+                if !matches!(mode, "read" | "write" | "execute")
+                    || !matches!(
+                        addr.literal()?,
+                        0x40200000
+                            | 0x41000000
+                            | 0x41030000
+                            | 0x42000000
+                            | 0x41010000
+                            | 0x42020000
+                            | 0x42010000
+                            | 0x40700000
+                            | 0x09000000
+                    )
+                {
+                    return Err("invalid exception probe".into());
+                }
+                self.direct.insert(format!("probe:{mode}"));
+                Ok(())
+            }
+            ("fp_probe", []) if self.f.domain != "kernel" => {
+                self.direct.insert(n.into());
+                Ok(())
+            }
             ("guard_frame", []) => {
                 if self.program.platform.area("stack") != (0x40400000, 16384) {
                     return Err("unsupported stack guard layout".into());
                 }
                 self.direct.insert("tail:failed".into());
+                self.privileged(n)
+            }
+            ("enable_mmu", []) if self.program.users() => {
+                self.implicit.insert("read/write SCTLR_EL1.M".into());
+                self.privileged(n)
+            }
+            ("new_frame" | "release_frame" | "invalidate", []) if self.program.users() => {
                 self.privileged(n)
             }
             ("stack" | "halt" | "isb" | "dsb" | "mask" | "unmask", []) => self.privileged(n),
@@ -210,12 +285,29 @@ impl Context<'_> {
             return Err("excessive register locals".into());
         }
         let mut sync = false;
-        for (line, s) in &self.f.body {
+        for (i, (line, s)) in self.f.body.iter().enumerate() {
+            if self.program.users()
+                && let Stmt::Action(op, args) = s
+                && op == "set_sys"
+                && args.first().and_then(|a| a.name().ok()) == Some("TTBR0_EL1")
+            {
+                for (j, key) in ["dsb", "set_sys", "isb", "invalidate", "dsb", "isb"]
+                    .iter()
+                    .enumerate()
+                {
+                    if i == 0
+                        || !matches!(self.f.body.get(i-1+j),Some((_,Stmt::Action(v,_))) if v==key)
+                    {
+                        return Err(format!("{owner}.zero:{line}: translation synchronization"));
+                    }
+                }
+            }
+
             let at = |why: String| format!("{owner}.zero:{line}: {why}");
             if sync && !matches!(s,Stmt::Action(n,a) if n=="isb" && a.is_empty()) {
                 return Err(at("missing ISB".into()));
             }
-            sync = matches!(s,Stmt::Action(n,_) if n=="set_sys");
+            sync = matches!(s,Stmt::Action(n,_) if n=="set_sys"||n=="enable_mmu");
             match s {
                 Stmt::Set(_, e) => self.word(e, 9).map_err(at)?,
                 Stmt::Action(n, a) => self.action(n, a).map_err(at)?,
@@ -247,7 +339,9 @@ pub(super) fn check(p: &Program) -> Result<Checked> {
     let mut vectors = false;
     for (name, u) in &p.units {
         for f in &u.functions {
-            if f.domain != "kernel" || domains.insert(f.name.clone(), f.domain.clone()).is_some() {
+            if !matches!(f.domain.as_str(), "kernel" | "a" | "b" | "service")
+                || domains.insert(f.name.clone(), f.domain.clone()).is_some()
+            {
                 return Err(format!("invalid domain or duplicate function {}", f.name));
             }
             c.owners.insert(f.name.clone(), name.clone());
@@ -261,6 +355,11 @@ pub(super) fn check(p: &Program) -> Result<Checked> {
         return Err("entry or exported domain contract mismatch".into());
     }
     for (name, u) in &p.units {
+        if (!u.vectors.is_empty() || !u.data.is_empty())
+            && u.functions.iter().any(|f| f.domain != "kernel")
+        {
+            return Err("user unit cannot declare privileged storage or vectors".into());
+        }
         let direct = c.effects.entry(name.clone()).or_default();
         if !u.vectors.is_empty() {
             if vectors
@@ -303,6 +402,14 @@ pub(super) fn check(p: &Program) -> Result<Checked> {
                 "{name}: stale authority or undeclared effect, required {direct:?}"
             ));
         }
+    }
+    if p.users()
+        && (!vectors
+            || !["a", "b"]
+                .iter()
+                .all(|role| domains.values().any(|d| d == role)))
+    {
+        return Err("EL0 profile requires vectors and two clients".into());
     }
     if !vectors
         && c.effects.values().flatten().any(|e| {
@@ -359,16 +466,23 @@ pub(super) fn check(p: &Program) -> Result<Checked> {
         }
     }
     // Authority follows every tail, including intra-unit helpers. The
-    // ordinary subset runs at EL1 but cannot import hardware operations.
+    // ordinary subset excludes hardware operations. Localized EL0 code can issue SVC.
     let mut ordinary = Set::new();
     for unit in &p.manifest.ordinary {
         let effects = c.closure.get(unit).ok_or("unknown ordinary unit")?;
         if !ordinary.insert(unit)
             || effects.iter().any(|e| {
-                e == "read:frame"
-                    || !e.starts_with("read:")
-                        && !e.starts_with("write:")
-                        && !e.starts_with("tail:")
+                matches!(
+                    e.as_str(),
+                    "read:frame"
+                        | "write:frame"
+                        | "write:tables"
+                        | "write:contexts"
+                        | "write:backing"
+                ) || !(p.manifest.local_units.contains_key(unit) && e == "svc")
+                    && !e.starts_with("read:")
+                    && !e.starts_with("write:")
+                    && !e.starts_with("tail:")
             })
         {
             return Err(format!("{unit}: privileged import in ordinary unit"));
