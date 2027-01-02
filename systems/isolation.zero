@@ -56,3 +56,6 @@ system fn client_b b {
     svc(1)
     goto client_b
 }
+system fn start_slice kernel {
+    goto return_user
+}

@@ -80,6 +80,13 @@ match the QEMU trace and each interrupted context must be restored in the
 live check. An extra IRQ after the last slot stops the guest with an error.
 The earlier [EL1 timer](../systems/timer.zero) retains its 384-entry log.
 
+On a timer IRQ the kernel checks PPI 30 and the timer status, disables
+the timer and signals end of interrupt. The first dispatch and each
+dispatch after a tick start the requested period once the next context
+and its translations are in place. Saving registers and switching page
+tables no longer consume that new period. A voluntary handoff keeps the
+running countdown. A zero period leaves the timer disabled.
+
 | Role | Entry and RX page | TTBR0 root | Private RW physical base | Stack physical page | Channels |
 | --- | --- | --- | --- | --- | --- |
 | A | `41000000` | `40700000` | `42000000` | `42002000` | slot 0, peer B |

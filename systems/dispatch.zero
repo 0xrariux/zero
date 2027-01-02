@@ -42,7 +42,7 @@ load:
     put(frame, i, get(contexts, task * 64 + i))
     i = i + 1
     if i < 36 goto load
-    goto return_user
+    goto start_slice
 }
 system fn return_user kernel {
     resume()

@@ -51,6 +51,7 @@
       "tail:failed",
       "tail:finished",
       "tail:schedule",
+      "tail:start_slice",
       "vectors",
       "write:contexts",
       "write:frame",
@@ -87,6 +88,7 @@
       "read:state",
       "tail:failed",
       "tail:interrupted",
+      "tail:return_user",
       "tail:run",
       "write:state"
     ],
@@ -152,6 +154,7 @@
     "trap": "kernel",
     "store": "kernel",
     "select": "kernel",
+    "start_slice": "kernel",
     "return_user": "kernel",
     "leave": "kernel",
     "ready": "kernel",

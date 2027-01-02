@@ -5,12 +5,20 @@ system fn configure kernel {
     device32(priority, 255)
     device32(cpu_ctrl, 1)
     put(state, 15, sys(CNTFRQ_EL0))
-    if get(input, 0) == 0 goto run
+    set_sys(CNTP_CTL_EL0, 0)
+    isb()
+    goto run
+}
+// Start a fresh period only on first dispatch or after an acknowledged tick.
+// A handoff before expiry preserves the running countdown.
+system fn start_slice kernel {
+    if get(input, 0) == 0 goto return_user
+    if sys(CNTP_CTL_EL0) & 1 != 0 goto return_user
     set_sys(CNTP_TVAL_EL0, get(input, 0))
     isb()
     set_sys(CNTP_CTL_EL0, 1)
     isb()
-    goto run
+    goto return_user
 }
 system fn tick kernel {
     locals token, n
@@ -28,7 +36,8 @@ system fn tick kernel {
     put(state, 131 + n * 4, get(state, 0))
     dsb()
     put(state, 2, n + 1)
-    set_sys(CNTP_TVAL_EL0, get(input, 0))
+    // Deassert the PPI before EOI. Save and select with the timer disabled.
+    set_sys(CNTP_CTL_EL0, 0)
     isb()
     device32(end_irq, token)
     goto interrupted
