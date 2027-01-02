@@ -1,0 +1,45 @@
+{
+  "stage": "decision_batch",
+  "order": [
+    "boot",
+    "decision_batch",
+    "decision"
+  ],
+  "stack_bytes": 16384,
+  "domains": {
+    "_start": "kernel",
+    "failed": "kernel",
+    "finished": "kernel",
+    "begin": "kernel",
+    "reset": "kernel",
+    "supply": "kernel",
+    "decide": "kernel",
+    "decided": "kernel"
+  },
+  "imports": {
+    "boot": [
+      "halt",
+      "mmio32.r:uart_flags",
+      "mmio32.w:uart_ctrl",
+      "mmio32.w:uart_data",
+      "mmio32.w:uart_div",
+      "mmio32.w:uart_frac",
+      "mmio32.w:uart_line",
+      "mmio32.w:uart_mask",
+      "mrs:CurrentEL",
+      "stack",
+      "tail:begin"
+    ],
+    "decision": [
+      "read:state",
+      "write:state",
+      "tail:decided"
+    ],
+    "decision_batch": [
+      "read:state",
+      "write:state",
+      "tail:decide",
+      "tail:finished"
+    ]
+  }
+}

@@ -2,9 +2,8 @@
 
 Boot an ARM64 ELF written entirely in Zero and check the reply on the
 serial port. The first input should produce `ZERO 1 1 1 END`. The same
-image handles all eight inputs. This is a boot demonstration on the way
-to a microkernel. Isolation, interrupts and interprocess communication
-remain future work.
+image handles all eight inputs. This original entry program polls the UART.
+For real timer interrupts, see the separate [EL1 system profile](timer.md).
 
 ## Run on an Apple silicon Mac
 

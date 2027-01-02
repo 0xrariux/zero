@@ -24,6 +24,7 @@ cargo test --locked --release --all-targets
 sh scripts/views.sh quick
 sh scripts/regions.sh quick
 sh scripts/modules.sh quick
+python3 -B tests/system_profile.py
 ```
 
 Run the [native example](docs/rust.md) on Apple silicon. For changes to
@@ -35,6 +36,11 @@ separates portable tests, Apple silicon with QEMU and native Linux ARM64.
 If the README check fails, compare the code block with its source and
 run the example before updating the expected output. CI checks correctness.
 See the [timing notes](docs/performance.md) for the earlier SIMD experiment.
+
+For the [timer](docs/timer.md), run `sh scripts/irq.sh` and
+`sh scripts/tick.sh test`. On Apple silicon with the Linux test kernel
+configured, `sh scripts/alpha3.sh` includes the earlier suites as well.
+Include the ELF digest and distinguish observations from static claims.
 
 ## Dependencies and licensing
 

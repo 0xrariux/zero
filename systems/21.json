@@ -1,0 +1,50 @@
+{
+  "stage": 21,
+  "imports": {
+    "boot": [
+      "halt",
+      "mmio32.r:uart_flags",
+      "mmio32.w:uart_ctrl",
+      "mmio32.w:uart_data",
+      "mmio32.w:uart_div",
+      "mmio32.w:uart_frac",
+      "mmio32.w:uart_line",
+      "mmio32.w:uart_mask",
+      "mrs:CurrentEL",
+      "stack",
+      "tail:begin"
+    ],
+    "reservation": [
+      "read:bss",
+      "read:data",
+      "read:input",
+      "read:rodata",
+      "reserve:bss",
+      "reserve:data",
+      "reserve:rodata",
+      "tail:failed",
+      "tail:finished",
+      "transfer",
+      "write:arena",
+      "write:bss",
+      "write:state"
+    ]
+  },
+  "order": [
+    "boot",
+    "reservation"
+  ],
+  "domains": {
+    "_start": "kernel",
+    "finished": "kernel",
+    "failed": "kernel",
+    "begin": "kernel"
+  },
+  "transfer": [
+    "../examples/modules/forward/module.json",
+    "../examples/modules/forward/copy_checked.zero",
+    "../examples/modules/interfaces/regions.copy_checked.zmi",
+    "../examples/regions/copy_checked.json"
+  ],
+  "stack_bytes": 16384
+}

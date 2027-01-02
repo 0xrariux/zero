@@ -72,6 +72,12 @@ buffer lengths and keep inputs stable. The audit covers the selected
 ARM64 code. The surrounding application and operating system remain
 outside the [proof](docs/trust.md).
 
+## Run an ARM64 timer
+
+On Apple silicon with QEMU, [boot a sensor written in Zero](docs/timer.md)
+with `sh scripts/tick.sh`. A timer interrupt delivers each sample. Change
+the threshold in [one function](systems/decision.zero) and run it again.
+
 ## Next steps
 
 - [Define a binary record](docs/views.md) and catch a missing final byte.
@@ -81,7 +87,7 @@ outside the [proof](docs/trust.md).
 - [Choose a native or emulated target](docs/targets.md) and check its prerequisites.
 
 See [the language reference](docs/language.md) and
-[what changed in 0.19.0-alpha.2](docs/alpha-2.md).
+[what changed in 0.22.0-alpha.3](docs/alpha-3.md).
 
 ## Contributing
 

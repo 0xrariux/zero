@@ -1,0 +1,113 @@
+{
+  "stage": "tick_alert",
+  "imports": {
+    "boot": [
+      "halt",
+      "mmio32.r:uart_flags",
+      "mmio32.w:uart_ctrl",
+      "mmio32.w:uart_data",
+      "mmio32.w:uart_div",
+      "mmio32.w:uart_frac",
+      "mmio32.w:uart_line",
+      "mmio32.w:uart_mask",
+      "mrs:CurrentEL",
+      "stack",
+      "tail:begin"
+    ],
+    "timer": [
+      "capture",
+      "isb",
+      "mmio32.r:ack",
+      "mmio32.w:cpu_ctrl",
+      "mmio32.w:dist_ctrl",
+      "mmio32.w:enable",
+      "mmio32.w:end_irq",
+      "mmio32.w:priority",
+      "mrs:CNTFRQ_EL0",
+      "mrs:CNTP_CTL_EL0",
+      "msr:CNTP_CTL_EL0",
+      "msr:CNTP_TVAL_EL0",
+      "read:frame",
+      "read:input",
+      "read:state",
+      "tail:failed",
+      "tail:interrupted",
+      "tail:run",
+      "write:state",
+      "dsb"
+    ],
+    "interrupt": [
+      "capture",
+      "isb",
+      "msr:CPACR_EL1",
+      "msr:VBAR_EL1",
+      "read:frame",
+      "read:input",
+      "read:state",
+      "resume",
+      "svc",
+      "tail:configure",
+      "tail:failed",
+      "tail:finished",
+      "write:state"
+    ],
+    "guard": [
+      "vectors",
+      "guard_frame",
+      "tail:synchronous",
+      "tail:failed"
+    ],
+    "decision": [
+      "read:state",
+      "write:state",
+      "tail:decided"
+    ],
+    "tick_alert": [
+      "tail:failed",
+      "tail:decide",
+      "tail:finished",
+      "mask",
+      "unmask",
+      "dsb",
+      "isb",
+      "msr:CNTP_CTL_EL0",
+      "read:input",
+      "read:state",
+      "write:state",
+      "read:arena",
+      "write:arena",
+      "transfer"
+    ]
+  },
+  "order": [
+    "boot",
+    "timer",
+    "interrupt",
+    "guard",
+    "tick_alert",
+    "decision"
+  ],
+  "domains": {
+    "_start": "kernel",
+    "finished": "kernel",
+    "failed": "kernel",
+    "configure": "kernel",
+    "tick": "kernel",
+    "begin": "kernel",
+    "synchronous": "kernel",
+    "interrupted": "kernel",
+    "run": "kernel",
+    "guarded": "kernel",
+    "decide": "kernel",
+    "decided": "kernel",
+    "await_tick": "kernel",
+    "stop": "kernel"
+  },
+  "stack_bytes": 16384,
+  "transfer": [
+    "../examples/modules/forward/module.json",
+    "../examples/modules/forward/copy_checked.zero",
+    "../examples/modules/interfaces/regions.copy_checked.zmi",
+    "../examples/regions/copy_checked.json"
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "stage": 22,
+  "imports": {
+    "boot": [
+      "halt",
+      "mmio32.r:uart_flags",
+      "mmio32.w:uart_ctrl",
+      "mmio32.w:uart_data",
+      "mmio32.w:uart_div",
+      "mmio32.w:uart_frac",
+      "mmio32.w:uart_line",
+      "mmio32.w:uart_mask",
+      "mrs:CurrentEL",
+      "stack",
+      "tail:begin"
+    ],
+    "timer": [
+      "capture",
+      "isb",
+      "mmio32.r:ack",
+      "mmio32.w:cpu_ctrl",
+      "mmio32.w:dist_ctrl",
+      "mmio32.w:enable",
+      "mmio32.w:end_irq",
+      "mmio32.w:priority",
+      "mrs:CNTFRQ_EL0",
+      "mrs:CNTP_CTL_EL0",
+      "msr:CNTP_CTL_EL0",
+      "msr:CNTP_TVAL_EL0",
+      "read:frame",
+      "read:input",
+      "read:state",
+      "tail:failed",
+      "tail:interrupted",
+      "tail:run",
+      "write:state",
+      "dsb"
+    ],
+    "interrupt": [
+      "capture",
+      "isb",
+      "msr:CPACR_EL1",
+      "msr:VBAR_EL1",
+      "read:frame",
+      "read:input",
+      "read:state",
+      "resume",
+      "svc",
+      "tail:configure",
+      "tail:failed",
+      "tail:finished",
+      "write:state"
+    ],
+    "guard": [
+      "vectors",
+      "guard_frame",
+      "tail:synchronous",
+      "tail:failed"
+    ],
+    "compute": [
+      "mask",
+      "unmask",
+      "isb",
+      "msr:CNTP_CTL_EL0",
+      "write:state",
+      "tail:finished"
+    ]
+  },
+  "order": [
+    "boot",
+    "timer",
+    "interrupt",
+    "compute",
+    "guard"
+  ],
+  "domains": {
+    "_start": "kernel",
+    "finished": "kernel",
+    "failed": "kernel",
+    "configure": "kernel",
+    "tick": "kernel",
+    "begin": "kernel",
+    "synchronous": "kernel",
+    "interrupted": "kernel",
+    "run": "kernel",
+    "guarded": "kernel"
+  },
+  "stack_bytes": 16384
+}

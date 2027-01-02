@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 pub(crate) mod chain;
 pub(crate) mod rule;
+pub(crate) mod system;
 pub const MAX_BYTES: usize = 1 << 20;
 const MAX_DEPTH: usize = 64;
 pub type Id = usize;
@@ -21,6 +22,9 @@ struct Token<'a> {
 }
 
 fn lex<'a>(file: &str, source: &'a str) -> Result<Vec<Token<'a>>, String> {
+    tokenize(file, source, false)
+}
+fn tokenize<'a>(file: &str, source: &'a str, system: bool) -> Result<Vec<Token<'a>>, String> {
     if source.len() > MAX_BYTES {
         return Err(format!("{file}:1:1: source exceeds {MAX_BYTES} bytes"));
     }
@@ -44,6 +48,11 @@ fn lex<'a>(file: &str, source: &'a str) -> Result<Vec<Token<'a>>, String> {
                 .bytes()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_')
                 .count(),
+            b'0' if system && rest.starts_with("0x") => {
+                2 + rest[2..].bytes().take_while(u8::is_ascii_hexdigit).count()
+            }
+            b'>' if system && rest.starts_with(">>") => 2,
+            b'*' | b'|' | b'^' if system => 1,
             b'0'..=b'9' => rest.bytes().take_while(u8::is_ascii_digit).count(),
             b'<' if rest.starts_with("<<") || rest.starts_with("<=") => 2,
             b'>' if rest.starts_with(">=") => 2,

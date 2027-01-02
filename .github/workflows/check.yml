@@ -36,6 +36,7 @@ jobs:
       - run: sh scripts/regions.sh quick
       - run: clang --version
       - run: sh scripts/modules.sh quick
+      - run: python3 -B tests/system_profile.py
 
   apple-and-qemu:
     runs-on: macos-15
@@ -53,6 +54,10 @@ jobs:
           qemu-system-aarch64 --version
           qemu-system-aarch64 -machine help | grep 'virt-11\.1 '
       - run: cargo test --locked --release --all-targets
+      - name: Observe live EL1 interrupt returns and a nested synchronous fault
+        run: sh scripts/irq.sh
+      - name: Drive the sensor with the physical timer in QEMU and compare 8192 decisions
+        run: sh scripts/tick.sh test
       - run: sh scripts/try.sh
       - run: sh scripts/embedded.sh macos
       - run: sh scripts/system.sh
@@ -85,3 +90,4 @@ jobs:
       - run: sh scripts/views.sh native
       - run: sh scripts/regions.sh native
       - run: sh scripts/modules.sh native
+      - run: python3 -B tests/system_profile.py

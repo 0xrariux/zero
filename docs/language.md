@@ -1,6 +1,6 @@
 # Zero language reference
 
-A source file defines one exported function. Use ASCII identifiers,
+In the profiles below a file defines one exported function. Use ASCII identifiers,
 decimal integers and `//` comments. Put each declaration or binding on
 its own line. The compiler rejects duplicate names and implicit conversions
 between `bool` and `u64`.
@@ -138,5 +138,7 @@ The frontend caps each source or contract at 1 MiB, a scalar expression
 graph at 512 values, expression nesting at 64 and a closed graph at 64
 units. The leaf allocator can run out of volatile registers. There is no
 recursion, arbitrary memory access, inline assembly, general loop or SIMD
-in this alpha. The [entry profile](system.md) adds a small set of bounded
+in the RAM profiles. The separate [system language](system-language.md)
+supports multiple functions, register locals and explicit control flow
+through the `system` commands. The [entry profile](system.md) adds a small set of bounded
 machine operations. The [trust model](trust.md) describes proof limits.

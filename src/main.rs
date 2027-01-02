@@ -3,6 +3,7 @@ mod macho;
 mod native;
 mod rule;
 mod source;
+mod system;
 
 use std::io::Read;
 use std::{env, fs, process::ExitCode};
@@ -29,6 +30,9 @@ zero compose audit macos|linux|bare DIR IMAGE UNITS...
 zero boot check ENTRY.zero UNITS...
 zero boot emit|audit-objects DIR ENTRY.zero UNITS...
 zero boot audit DIR IMAGE ENTRY.zero UNITS...
+zero system check MANIFEST
+zero system build MANIFEST NEW_DIR
+zero system audit MANIFEST DIR
 zero rule-hash | --version | --help"
 );
 
@@ -52,6 +56,7 @@ fn run() -> Result<(), String> {
         ["--version" | "-V"] => println!("zero {}", env!("CARGO_PKG_VERSION")),
         ["rule-hash"] => println!("{}", rule::rules_hash()),
         [] | ["--help" | "-h"] => println!("{USAGE}"),
+        ["system", rest @ ..] => return system::command(rest),
         ["module", rest @ ..] => return rule::chain::module_command(rest),
         [m @ ("compose" | "boot"), rest @ ..] => return rule::chain::command(rest, *m == "boot"),
         ["audit-rule", rest @ ..] => return rule::audit_command(rest),

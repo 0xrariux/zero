@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// One sample in state[1]. Words 5..8 hold armed, high run, low run, pulse.
+system fn decide kernel {
+    put(state, 8, 0)
+    if get(state, 1) < 8 goto low
+    put(state, 7, 0)
+    put(state, 6, get(state, 6) + 1)
+    if get(state, 5) == 0 goto decided
+    if get(state, 6) < 3 goto decided
+    put(state, 5, 0)
+    put(state, 8, 1)
+    goto decided
+low:
+    put(state, 6, 0)
+    put(state, 7, get(state, 7) + 1)
+    if get(state, 7) < 3 goto decided
+    put(state, 5, 1)
+    goto decided
+}

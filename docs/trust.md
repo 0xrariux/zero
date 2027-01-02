@@ -6,6 +6,10 @@ The [bounded copy experiment](regions.md) makes that change in an unexecuted
 copy of the binary. The result and final bytes still agree with the
 contract. The access proof fails.
 
+For the EL1 timer example, start with the [system guarantee matrix](alpha-3.md).
+Its linked provenance and stack analysis have different assumptions from a
+decision diagram proof of a RAM function.
+
 ## Read the report
 
 Check the command's exit status and the fresh JSON report for the exact
