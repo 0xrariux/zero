@@ -34,6 +34,8 @@ struct Manifest {
     domains: Map<String, String>,
     stack_bytes: u64,
     #[serde(default)]
+    local_units: Map<String, String>,
+    #[serde(default)]
     ordinary: Vec<String>,
     #[serde(default)]
     transfer: Vec<String>,
@@ -58,6 +60,9 @@ impl Platform {
                 (a + n - FRAME, FRAME)
             }
             "rodata" | "data" => (self.area(key).0, 8),
+            "local" => (0x41010000, 8192),
+            "private_stack" => (0x41020000, 4096),
+            "extra" => (0x41030000, 4096),
             _ => self.area(key),
         }
     }
@@ -69,6 +74,9 @@ struct Program {
     inputs: Map<String, String>,
 }
 impl Program {
+    fn users(&self) -> bool {
+        self.manifest.domains.values().any(|d| d != "kernel")
+    }
     fn read(path: &Path) -> Result<Self> {
         let dir = path.parent().ok_or("missing source directory")?;
         let mut inputs = Map::new();
@@ -122,9 +130,20 @@ impl Program {
             }
             let file = format!("{name}.zero");
             let raw = read(&dir.join(&file), &file)?;
-            units.push((name.clone(), system::parse(&file, &raw)?));
+            let mut unit = system::parse(&file, &raw)?;
+            if let Some(role) = manifest.local_units.get(name) {
+                if !manifest.ordinary.contains(name)
+                    || !matches!(role.as_str(), "a" | "b" | "service")
+                {
+                    return Err("local unit needs an ordinary interface and a user role".into());
+                }
+                unit.localize(role)?;
+            }
+            units.push((name.clone(), unit));
         }
-        if units.len() != manifest.imports.len() {
+        if units.len() != manifest.imports.len()
+            || manifest.local_units.keys().any(|k| !seen.contains(k))
+        {
             return Err("unbound interface".into());
         }
         Ok(Self {

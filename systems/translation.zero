@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// 39-bit VA, 4 KiB granule. Table indices below count 64-bit descriptors.
+system fn translate kernel {
+    locals task, root, base, i, rw, ro, device, memory
+    set_sys(VBAR_EL1, 0x40210000)
+    isb()
+    set_sys(CPACR_EL1, 0)
+    isb()
+    rw = 0x60000000000703
+    ro = 0x60000000000783
+    device = 0x60000000000607
+    task = 0
+next:
+    root = task * 8192
+    base = 0x40700000 + (task << 16)
+    memory = 0x42000000 + (task << 16)
+    i = 0
+clear:
+    put(tables, root + i, 0)
+    i = i + 1
+    if i < 8192 goto clear
+    put(tables, root, base + 0x1003)
+    put(tables, root + 1, base + 0x2003)
+    put(tables, root + 576, base + 0x3003)
+    put(tables, root + 584, base + 0x4003)
+    put(tables, root + 1536, device + 0x08000000)
+    put(tables, root + 1552, device + 0x08010000)
+    put(tables, root + 2048, device + 0x09000000)
+    put(tables, root + 1025, base + 0x5003)
+    put(tables, root + 1026, base + 0x6003)
+    put(tables, root + 1027, base + 0x7003)
+    put(tables, root + 1032, base + 0x8003)
+    put(tables, root + 1040, base + 0x9003)
+    i = 0
+kernel:
+    put(tables, root + 2560 + i, 0x40000040200783 + (i << 12))
+    i = i + 1
+    if i < 17 goto kernel
+    put(tables, root + 2577, ro + 0x40211000)
+    put(tables, root + 2578, rw + 0x40212000)
+    put(tables, root + 2579, rw + 0x40213000)
+    i = 0
+stack:
+    put(tables, root + 3072 + i, rw + 0x40400000 + (i << 12))
+    i = i + 1
+    if i < 4 goto stack
+    i = 0
+state:
+    put(tables, root + 3328 + i, rw + 0x40500000 + (i << 12))
+    i = i + 1
+    if i < 18 goto state
+    put(tables, root + 3584, ro + 0x40600000)
+    i = 0
+physical:
+    put(tables, root + 3840 + i, rw + 0x40700000 + (i << 12))
+    put(tables, root + 4608 + i, rw + 0x42000000 + (i << 12))
+    i = i + 1
+    if i < 48 goto physical
+    put(tables, root + 4096 + task, 0x200000410007c3 + (task << 12))
+    put(tables, root + 4112, memory + 0x60000000000743)
+    put(tables, root + 4113, memory + 0x60000000001743)
+    put(tables, root + 4128, memory + 0x60000000002743)
+    if task != 1 goto done
+    put(tables, root + 4144, memory + 0x60000000003743)
+done:
+    task = task + 1
+    if task < get(state, 14) goto next
+    set_sys(MAIR_EL1, 0x4ff)
+    isb()
+    set_sys(TCR_EL1, 0x200803519)
+    isb()
+    dsb()
+    set_sys(TTBR0_EL1, 0x40700000)
+    isb()
+    invalidate()
+    dsb()
+    isb()
+    enable_mmu()
+    isb()
+    put(state, 12, sys(SCTLR_EL1))
+    put(state, 13, sys(CPACR_EL1))
+    put(state, 7, sys(MAIR_EL1))
+    put(state, 8, sys(TCR_EL1))
+    new_frame()
+    goto ready
+}

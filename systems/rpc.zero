@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Synchronous one-slot transport. The server alone interprets the opaque data.
+// Input words 0..5 select ticks, availability, first client, rotation, lengths.
+system fn begin kernel {
+    put(state, 14, 3)
+    goto translate
+}
+system fn policy kernel {
+    locals t, i, count, block
+    if get(input, 1) > 1 goto failed
+    if get(input, 2) > 1 goto failed
+    put(state, 0, get(input, 2))
+    put(state, 16 + (get(input, 2) ^ 1), 1)
+    put(state, 18, 1)
+    put(state, 20, 1)
+    put(state, 21, 1)
+    copy(input, 64, backing, 131072, 64)
+    if argument(0) != 1 goto failed
+    t = 0
+client:
+    count = get(input, 4 + t)
+    if count > 16 goto failed
+    block = t << 16
+    put(backing, block >> 3, count)
+    i = 0
+request:
+    if i == count goto next
+    copy(input, 128 + t * 1024 + i * 64, backing, block + 128 + i * 64, 64)
+    if argument(0) != 1 goto failed
+    i = i + 1
+    goto request
+next:
+    t = t + 1
+    if t < 2 goto client
+    goto configure
+}
+system fn exception kernel {
+    locals who, call
+    who = get(state, 0)
+    call = get(frame, 34)
+    if who != 2 goto caller
+    if call == 0x56000029 goto receive
+    if call == 0x5600002a goto respond
+    goto failed
+caller:
+    if call == 0x56000028 goto submit
+    if call == 0x5600002b goto yield_peer
+    if call == 0x5600002c goto retire
+    if who != 0 goto failed
+    if call != 0x9200004f goto failed
+    if get(frame, 35) != 0x42020000 goto failed
+    if get(state, 24) != 0 goto failed
+    put(state, 20, 0)
+    put(state, 16, 3)
+    goto restart_a
+}
+system fn submit kernel {
+    locals who, slot, epoch, mode, size, offset, pte, index
+    who = get(state, 0)
+    slot = get(frame, 0)
+    epoch = get(frame, 1)
+    mode = get(frame, 2)
+    size = get(frame, 3)
+    offset = get(frame, 4)
+    if get(state, 24) != 0 goto failed
+    put(frame, 0, 0)
+    put(frame, 1, 0)
+    if get(input, 1) == 0 goto offline
+    if epoch == 0 goto stale
+    if epoch != get(state, 20 + who) goto stale
+    if slot == who goto check
+    if slot != who + 2 goto foreign
+    if mode != 1 goto denied
+check:
+    if mode == 1 goto range
+    if mode != 2 goto denied
+range:
+    if size > 32 goto invalid
+    if offset > 8192 - size goto invalid
+    index = who * 8192 + 4112
+    pte = 0x60000042000743 + (who << 16)
+    if get(tables, index) != pte goto failed
+    if get(tables, index + 1) != pte + 4096 goto failed
+    copy(backing, (who << 16) + offset, state, 512, size)
+    if argument(0) != 1 goto failed
+    put(state, 25, who)
+    put(state, 26, mode)
+    put(state, 27, size)
+    put(state, 24, 1)
+    put(state, 16 + who, 1)
+    put(state, 18, 0)
+    if who == 1 goto store
+    put(state, 28, get(state, 28) + 1)
+    if get(state, 28) != get(input, 3) goto store
+    // Revoke and reuse only once. The queued snapshot is already accepted.
+    if epoch != 1 goto failed
+    put(state, 20, 2)
+    goto store
+offline:
+    put(frame, 0, 8)
+    goto return_user
+foreign:
+    put(frame, 0, 1)
+    goto return_user
+stale:
+    put(frame, 0, 2)
+    goto return_user
+denied:
+    put(frame, 0, 3)
+    goto return_user
+invalid:
+    put(frame, 0, 7)
+    goto return_user
+}
+system fn receive kernel {
+    locals i
+    if get(state, 24) != 1 goto failed
+    if get(tables, 20496) != 0x60000042020743 goto failed
+    i = 0
+clear:
+    put(backing, 16448 + i, 0)
+    i = i + 1
+    if i < 4 goto clear
+    copy(state, 512, backing, 131584, get(state, 27))
+    if argument(0) != 1 goto failed
+    put(frame, 0, 0)
+    put(frame, 1, get(state, 25))
+    put(frame, 2, get(state, 26))
+    put(frame, 3, get(state, 27))
+    put(state, 24, 2)
+    goto return_user
+}
+system fn respond kernel {
+    locals who
+    if get(state, 24) != 2 goto failed
+    who = get(state, 25)
+    if get(state, 16 + who) != 1 goto failed
+    // Reply words in X0 and X1 are transported into the waiting context.
+    put(contexts, who * 64, get(frame, 0))
+    put(contexts, who * 64 + 1, get(frame, 1))
+    put(state, 24, 0)
+    put(state, 18, 1)
+    put(state, 16 + who, 0)
+    put(state, 29, get(state, 29) + 1)
+    goto store
+}
+system fn yield_peer kernel {
+    locals who
+    who = get(state, 0)
+    if get(state, 16 + (who ^ 1)) != 1 goto return_user
+    put(state, 16 + who, 1)
+    put(state, 16 + (who ^ 1), 0)
+    goto store
+}
+system fn retire kernel {
+    locals who
+    who = get(state, 0)
+    put(state, 16 + who, 2)
+    if get(state, 16 + (who ^ 1)) != 1 goto store
+    put(state, 16 + (who ^ 1), 0)
+    goto store
+}
+system fn idle kernel {
+    if get(state, 16) != 2 goto failed
+    if get(state, 17) != 2 goto failed
+    if get(state, 24) != 0 goto failed
+    put(state, 18, 2)
+    goto leave
+}

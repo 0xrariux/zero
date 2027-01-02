@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Config pairs contain a ceiling and an initial value for each object.
+// Reject invalid configurations and compare against headroom before adding.
+system fn counters service {
+    locals id, method, length, limit, value, delta, status
+    if get(local, 1) > get(local, 0) goto invalid_config
+    if get(local, 3) > get(local, 2) goto invalid_config
+    put(local, 128, get(local, 1))
+    put(local, 129, get(local, 3))
+receive:
+    svc(41)
+    id = argument(1)
+    method = argument(2)
+    length = argument(3)
+    if id > 1 goto invalid
+    limit = get(local, 2 * id)
+    value = get(local, 128 + id)
+    status = 0
+    if method == 1 goto read
+    if method != 2 goto invalid
+    if length != 8 goto invalid
+    delta = get(local, 64)
+    if delta > limit - value goto refused
+    value = value + delta
+    put(local, 128 + id, value)
+    goto reply
+read:
+    if length != 0 goto invalid
+    goto reply
+refused:
+    status = 16
+    goto reply
+invalid:
+    status = 17
+    value = 0
+reply:
+    invoke(42, status, value, 0, 0, 0)
+    goto receive
+invalid_config:
+    svc(41)
+    invoke(42, 18, 0, 0, 0, 0)
+    goto invalid_config
+}

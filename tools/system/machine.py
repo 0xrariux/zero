@@ -7,11 +7,11 @@ import subprocess
 import sys
 import time
 
-from profile_data import ROOT, MAP
-from link import save, load, sha
+from link import load, save, sha
+from profile_data import MAP, ROOT
 
 sys.path.insert(0, str(ROOT / "examples/boot"))
-from run import Monitor, QEMU
+from run import QEMU, Monitor
 
 MACHINE = "virt-11.1,secure=off,virtualization=off,gic-version=2,dtb-randomness=off"
 BASE = [
@@ -93,6 +93,8 @@ def dtb(data):
 
 
 def run(folder, image, verify, payload, *, observe=False, terminal=None, timeout=5):
+    if any(folder.iterdir()):
+        raise ValueError("use an empty run directory")
     loads = verify()
     assert 0 < len(payload) <= 4096
     import shutil
@@ -102,10 +104,16 @@ def run(folder, image, verify, payload, *, observe=False, terminal=None, timeout
     dest = folder / "guest.elf"
     shutil.copyfile(image, dest)
     assert sha(dest) == binding["binary"]
+    import hashlib
+
+    from receipt import tools
+
     save(
         folder / "run.json",
         dict(
             elf=sha(dest),
+            verifier=tools(),
+            input=hashlib.sha256(payload).hexdigest(),
             binding=sha(image.parent / "binding.json"),
             qemu=subprocess.check_output(
                 [QEMU, "--version"], text=True, timeout=5
@@ -128,7 +136,12 @@ def run(folder, image, verify, payload, *, observe=False, terminal=None, timeout
         "-D",
         "interrupts.log",
     ]
-    import observe as inspector
+    users = "a" in binding["objects"]
+    if users:
+        import switches as inspector
+    else:
+        import observe as inspector
+    banks = ("contexts", "tables", "backing") if users else ()
 
     with (
         inspector.channel(observe, args) as (sock, fds),
@@ -181,7 +194,7 @@ def run(folder, image, verify, payload, *, observe=False, terminal=None, timeout
             assert mem("initial.input", MAP["input"][0], len(payload)) == payload
             assert sorted(actual) == sorted(expected), (actual, expected)
             save(folder / "devices.json", dtb(mem("virt.dtb", 0x40000000, 0x100000)))
-            for key in ("state", "arena"):
+            for key in ("state", "arena") + banks:
                 assert mem("initial." + key, *MAP[key]) == bytes(MAP[key][1])
             for key, base, data in loads:
                 assert mem("initial." + key, base, len(data)) == data
@@ -211,7 +224,7 @@ def run(folder, image, verify, payload, *, observe=False, terminal=None, timeout
             assert mem("post.input", MAP["input"][0], len(payload)) == payload
             ram = {
                 key: mem(key, *MAP[key])
-                for key in ("state", "data", "bss", "arena", "stack")
+                for key in ("state", "data", "bss", "arena", "stack") + banks
             }
             vm.command("quit")
             assert p.wait(timeout=2) == 0

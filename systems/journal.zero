@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Reply 16 for a duplicate and 17 for capacity. Mode 9 is a fault fixture.
+system fn journal service {
+    locals event, size, i, limit
+next:
+    svc(52)
+    if argument(0) != 0 goto invalid
+    if argument(1) != 0 goto invalid
+    if argument(2) != 8 goto invalid
+    if argument(3) != 0 goto invalid
+    limit = get(local, 0)
+    if limit == 9 goto denied_read
+    if limit > 2 goto invalid
+    event = get(local, 64)
+    size = get(local, 1)
+    i = 0
+scan:
+    if i == size goto append
+    if get(local, 128 + i) == event goto duplicate
+    i = i + 1
+    goto scan
+append:
+    if size >= limit goto full
+    put(local, 128 + size, event)
+    put(local, 1, size + 1)
+    invoke(53, 0, event, 0, 0, 0)
+    goto next
+duplicate:
+    invoke(53, 16, event, 0, 0, 0)
+    goto next
+full:
+    invoke(53, 17, event, 0, 0, 0)
+    goto next
+denied_read:
+    probe(0x42000000, read)
+invalid:
+    svc(99)
+    goto invalid
+}

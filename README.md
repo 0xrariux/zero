@@ -4,11 +4,10 @@
 
 # Zero
 
-Zero is a very low-level language for systems programmers who write small
-native ARM64 functions and call them from Rust. You describe what a function
-may read, write and return, then check the instructions in the linked
-executable against that contract. For a copy routine, Zero can catch a
-forbidden write even if the routine restores the original byte before returning.
+Zero is a low-level language for ARM64. Describe which bytes a function
+can read or write, then check the instructions in the linked executable.
+You can [call Zero from Rust](docs/rust.md) or
+[boot a single-core microkernel in QEMU](docs/kernel.md).
 
 ## Copy eight bytes at offset 56
 
@@ -59,24 +58,20 @@ including the expected refusals.
 Try changing the last input byte from `00` to `01`. Only the first row's
 destination changes, to `0011223380feff01`.
 
-## What does the audit add?
+[Audit the linked copy](docs/regions.md) to catch a forbidden write even
+when the function restores the byte before returning. The caller must
+report real buffer lengths and keep the inputs stable.
 
-The interpreter shows the final state. To check **which bytes the ARM64
-instructions can touch** on each modeled path, [audit the linked copy](docs/regions.md).
-The guide shows how a write followed by a restore fails that check.
+## Boot the experimental microkernel
 
-Use Zero for small routines with precise rules. For example, a Rust
-packet parser can pass a header to a Zero decoder and grant write access
-to just one field in an output buffer. The caller must report real
-buffer lengths and keep inputs stable. The audit covers the selected
-ARM64 code. The surrounding application and operating system remain
-outside the [proof](docs/trust.md).
+With Apple silicon and QEMU, run `sh scripts/lab.sh stage 25`. Two clients
+ask a third user task to update separate documents. A loses its right and
+restarts. Check that B can still write.
 
-## Run an ARM64 timer
-
-On Apple silicon with QEMU, [boot a sensor written in Zero](docs/timer.md)
-with `sh scripts/tick.sh`. A timer interrupt delivers each sample. Change
-the threshold in [one function](systems/decision.zero) and run it again.
+Run `sh scripts/alerts.sh` to see a detector find two alerts while the
+journal receives only the first. The [walkthrough](docs/kernel.md) gives
+the prerequisites, trace checks and limits. You can also run the earlier
+[timer sensor](docs/timer.md) with `sh scripts/tick.sh`.
 
 ## Next steps
 
@@ -87,7 +82,7 @@ the threshold in [one function](systems/decision.zero) and run it again.
 - [Choose a native or emulated target](docs/targets.md) and check its prerequisites.
 
 See [the language reference](docs/language.md) and
-[what changed in 0.22.0-alpha.3](docs/alpha-3.md).
+[what changed in 0.25.0-alpha.4](docs/alpha-4.md).
 
 ## Contributing
 

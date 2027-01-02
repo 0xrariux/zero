@@ -58,6 +58,46 @@ pub struct Unit {
     pub vectors: Vec<String>,
 }
 
+impl Unit {
+    /// Lower the authority of an ordinary unit before resolving any imports.
+    /// Only the symbolic state bank is rebound. Names of functions and labels
+    /// and numerical expressions are unchanged. The new domain is checked again.
+    pub fn localize(&mut self, role: &str) -> Result<()> {
+        fn bind(e: &mut Expr) {
+            match e {
+                Expr::Name(n) if n == "state" => *n = "local".into(),
+                Expr::Call(_, args) => args.iter_mut().for_each(bind),
+                Expr::Binary(_, a, b) => {
+                    bind(a);
+                    bind(b);
+                }
+                _ => (),
+            }
+        }
+        if !self.vectors.is_empty() || !self.data.is_empty() || self.functions.is_empty() {
+            return Err("local unit cannot install vectors or storage".into());
+        }
+        for f in &mut self.functions {
+            if f.domain != "kernel" {
+                return Err("only ordinary kernel units can be localized".into());
+            }
+            f.domain = role.into();
+            for (_, stmt) in &mut f.body {
+                match stmt {
+                    Stmt::Set(_, e) => bind(e),
+                    Stmt::Action(_, args) => args.iter_mut().for_each(bind),
+                    Stmt::Jump(Some((a, _, b)), _) => {
+                        bind(a);
+                        bind(b);
+                    }
+                    _ => (),
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Parser<'_> {
     fn resource(&mut self) -> Result<String> {
         self.name().map(str::to_owned)

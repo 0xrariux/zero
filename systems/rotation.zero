@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Task state at 16+id. Ready 0, blocked 1, ended 2, faulted 3.
+system fn ready kernel {
+    locals t
+    t = 0
+initialize:
+    put(contexts, t * 64 + 31, 0x41021000)
+    put(contexts, t * 64 + 32, 0x41000000 + (t << 12))
+    t = t + 1
+    if t < get(state, 14) goto initialize
+    goto policy
+}
+system fn run kernel {
+    goto select
+}
+system fn interrupted kernel {
+    if get(frame, 33) & 15 != 0 goto failed
+    goto store
+}
+system fn schedule kernel {
+    locals candidate, left
+    candidate = get(state, 0)
+    left = get(state, 14)
+next:
+    candidate = candidate + 1
+    if candidate < get(state, 14) goto check
+    candidate = 0
+check:
+    if get(state, 16 + candidate) == 0 goto found
+    left = left - 1
+    if left != 0 goto next
+    put(state, 1, 1)
+    goto idle
+found:
+    put(state, 0, candidate)
+    goto select
+}
+system fn restart_a kernel {
+    locals i
+    if get(state, 16) != 3 goto failed
+    i = 0
+wipe:
+    put(backing, i, 0)
+    i = i + 1
+    if i < 1536 goto wipe
+    i = 0
+fresh:
+    put(contexts, i, 0)
+    i = i + 1
+    if i < 64 goto fresh
+    put(contexts, 0, 1)
+    put(contexts, 31, 0x41021000)
+    put(contexts, 32, 0x41000000)
+    put(state, 16, 0)
+    put(state, 11, get(state, 11) + 1)
+    goto schedule
+}

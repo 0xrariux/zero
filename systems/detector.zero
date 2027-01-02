@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Words 32..44 hold measurements. Only word 48 is sent to the journal.
+system fn detector a {
+    put(local, 5, 1)
+    goto sample
+}
+system fn sample a {
+    locals n
+    n = get(local, 2)
+    if n == 13 goto finish
+    // Keep the live reading at the first byte of the private page as well.
+    put(local, 0, get(local, 32 + n))
+    put(local, 1, get(local, 0))
+    put(local, 2, n + 1)
+    goto decide
+finish:
+    svc(57)
+    goto finish
+}
+system fn decided a {
+    locals n, event, index, status
+    if get(local, 8) == 0 goto sample
+    event = get(local, 2)
+    n = get(local, 9)
+    put(local, 80 + n, event)
+    put(local, 9, n + 1)
+    put(local, 48, event)
+send:
+    index = get(local, 10)
+    put(local, 96 + index, event)
+    put(local, 10, index + 1)
+    invoke(50, 0, 1, 0, 384, 8)
+    status = argument(0)
+    put(local, 112 + index, status)
+    if status != 0 goto sample
+    svc(51)
+    status = argument(0)
+    put(local, 128 + index, status)
+    if status == 8 goto sample
+    if argument(1) != event goto invalid
+    if status != 0 goto sample
+    put(local, 11, get(local, 11) + 1)
+    if get(local, 11) != 1 goto sample
+    // Hand off only after the first successful reply, whatever its value.
+    invoke(54, 1, 0, 0, 0, 0)
+    if argument(0) != 1 goto invalid
+    if get(local, 45) == 1 goto send
+    goto sample
+invalid:
+    svc(99)
+    goto invalid
+}

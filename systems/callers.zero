@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Each request holds slot, generation, method, byte length and four data words.
+// Store the returned pair in the client's own private page.
+system fn first a {
+    locals i, base
+    if argument(0) == 1 goto restarted
+    i = 0
+next:
+    if i >= get(local, 0) goto done
+    base = 16 + i * 8
+    if get(local, base + 2) == 9 goto handoff
+    if get(local, base + 2) == 10 goto fault
+    invoke(40, get(local, base), get(local, base + 1), get(local, base + 2), get(local, base + 3), base * 8 + 32)
+    put(local, 200 + i * 2, argument(0))
+    put(local, 201 + i * 2, argument(1))
+    goto advance
+handoff:
+    svc(43)
+advance:
+    i = i + 1
+    goto next
+fault:
+    probe(0x42020000, write)
+    svc(99)
+restarted:
+    invoke(40, 0, 2, 1, 0, 0)
+    put(local, 200, argument(0))
+done:
+    svc(44)
+    goto done
+}
+system fn second b {
+    locals i, base
+    i = 0
+next:
+    if i >= get(local, 0) goto done
+    base = 16 + i * 8
+    if get(local, base + 2) == 9 goto handoff
+    invoke(40, get(local, base), get(local, base + 1), get(local, base + 2), get(local, base + 3), base * 8 + 32)
+    put(local, 200 + i * 2, argument(0))
+    put(local, 201 + i * 2, argument(1))
+    goto advance
+handoff:
+    svc(43)
+advance:
+    i = i + 1
+    goto next
+done:
+    svc(44)
+    goto done
+}

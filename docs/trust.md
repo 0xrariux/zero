@@ -10,6 +10,9 @@ For the EL1 timer example, start with the [system guarantee matrix](alpha-3.md).
 Its linked provenance and stack analysis have different assumptions from a
 decision diagram proof of a RAM function.
 
+The [EL0 matrix](alpha-4.md) separates linked checks from finite models,
+installed page-table walks and observations of specific executions.
+
 ## Read the report
 
 Check the command's exit status and the fresh JSON report for the exact

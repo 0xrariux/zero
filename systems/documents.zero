@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-3.0-only
+system fn writer_a a {
+    locals i
+    if argument(0) != 0 goto reboot
+    i = 0
+compute:
+    i = i + 1
+    if i < 12000 goto compute
+    // A publisher may change its buffer as soon as send returns.
+    invoke(10, 0, 1, 0, 4080, 64)
+    if argument(0) == 8 goto offline
+    if argument(0) != 0 goto invalid
+    put8(local, 4081, get8(local, 4081) ^ 255)
+    invoke(10, 0, 1, 0, 4080, 64)
+    svc(13)
+    put8(local, 4080, 1)
+    invoke(10, 0, 1, 0, 4080, 64)
+    invoke(10, 0, 1, 1, 4080, 64)
+    invoke(10, 1, 1, 1, 4080, 64)
+    invoke(10, 99, 1, 1, 4080, 64)
+    put8(local, 4080, 0)
+    invoke(14, 0, 1, 7, 0, 0)
+    invoke(14, 0, 1, 1, 0, 0)
+    svc(15)
+    invoke(10, 0, 1, 0, 4080, 64)
+    invoke(10, 0, 2, 1, 4080, 64)
+    invoke(10, 0, 2, 0, 4080, 65)
+    invoke(10, 0, 2, 0, 8180, 64)
+    invoke(10, 0, 2, 0, 8192, 0)
+    svc(13)
+    invoke(10, 0, 2, 0, 4080, 64)
+    svc(13)
+    invoke(10, 0, 2, 0, 4080, 64)
+    probe(0x41030000, read)
+    goto invalid
+reboot:
+    i = 0
+fresh:
+    i = i + 1
+    if i < 6000 goto fresh
+    if get(local, 510) != 0 goto invalid
+    invoke(10, 0, 2, 0, 4080, 64)
+    invoke(10, 0, 1, 0, 4080, 64)
+offline:
+    svc(18)
+invalid:
+    svc(99)
+    goto invalid
+}
+system fn writer_b b {
+    locals i
+    i = 0
+compute:
+    i = i + 1
+    if i < 2500 goto compute
+    svc(16)
+    invoke(10, 2, 1, 0, 4080, 8)
+    invoke(10, 1, 1, 1, 4080, 64)
+    if argument(0) == 8 goto offline
+    if argument(0) != 0 goto invalid
+    svc(13)
+    invoke(10, 2, 1, 0, 4080, 8)
+    svc(15)
+    i = 0
+again:
+    i = i + 1
+    if i < 2500 goto again
+    svc(16)
+    put8(local, 4082, get8(local, 4082) ^ 85)
+    invoke(10, 1, 1, 1, 4080, 64)
+    svc(13)
+    invoke(10, 1, 1, 1, 4080, 64)
+offline:
+    svc(18)
+invalid:
+    svc(99)
+    goto invalid
+}
+// Only this task can update documents. Metadata comes from the kernel.
+system fn documents service {
+    locals id, length, i
+    svc(11)
+    if argument(0) != 0 goto invalid
+    id = argument(1)
+    length = argument(2)
+    if id > 1 goto invalid
+    if length > 64 goto invalid
+    if length == 0 goto commit
+    i = 0
+write:
+    put8(local, 1024 + id * 64 + i, get8(local, 512 + i))
+    i = i + 1
+    if i < length goto write
+    put(local, 144 + id, length)
+commit:
+    svc(12)
+    goto documents
+invalid:
+    svc(99)
+    goto invalid
+}

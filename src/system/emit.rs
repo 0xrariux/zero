@@ -143,6 +143,9 @@ impl Lower<'_> {
     fn action(&mut self, n: &str, a: &[Expr]) {
         match n {
             "put" | "put8" => {
+                if a[0].name().unwrap() == "frame" {
+                    self.obj.frame_reads.insert(self.obj.lines.len());
+                }
                 self.expr(&a[2], 9);
                 self.address(&a[0], &a[1], 10, n == "put8");
                 self.op(if n == "put" {
@@ -150,6 +153,15 @@ impl Lower<'_> {
                 } else {
                     "strb w9, [x10]"
                 })
+            }
+            "invoke" => {
+                for (i, e) in a[1..].iter().enumerate() {
+                    self.expr(e, 9);
+                    self.op(format!("mov x{}, x9", if i < 2 { 16 + i } else { i }))
+                }
+                self.op("mov x0, x16");
+                self.op("mov x1, x17");
+                self.op(format!("svc #{}", a[0].literal().unwrap()));
             }
             "copy" => self.transfer(a),
             "svc" => self.op(format!("svc #{}", a[0].literal().unwrap())),
@@ -165,6 +177,23 @@ impl Lower<'_> {
             }
             "mask" => self.op("msr DAIFSet, #2"),
             "unmask" => self.op("msr DAIFClr, #2"),
+            "fp_probe" => self.op("fmov d0, xzr"),
+            "probe" => {
+                self.constant(9, a[0].literal().unwrap());
+                self.op(match a[1].name().unwrap() {
+                    "read" => "ldr x10, [x9]",
+                    "write" => "str xzr, [x9]",
+                    _ => "br x9",
+                });
+            }
+            "invalidate" => self.op("tlbi vmalle1"),
+            "enable_mmu" => {
+                self.op("mrs x9, SCTLR_EL1");
+                self.op("orr x9, x9, #1");
+                self.op("msr SCTLR_EL1, x9")
+            }
+            "new_frame" => self.op(format!("sub sp, sp, #{FRAME}")),
+            "release_frame" => self.op(format!("add sp, sp, #{FRAME}")),
             "stack" => {
                 let (base, size) = self.p.area("stack");
                 self.constant(9, base + size);
@@ -176,6 +205,15 @@ impl Lower<'_> {
             }
             "set_sys" => {
                 self.expr(&a[1], 9);
+                if a[0].name().unwrap() == "TTBR0_EL1" {
+                    let (base, bytes) = self.p.area("tables");
+                    self.constant(10, base);
+                    self.op("sub x11, x9, x10");
+                    self.op("tst x11, #0xffff");
+                    self.op(format!("b.ne {}", self.trap));
+                    self.op(format!("cmp x11, #{}, lsl #12", (bytes - 65536) >> 12));
+                    self.op(format!("b.hi {}", self.trap));
+                }
                 if a[0].name().unwrap() == "CNTP_TVAL_EL0" {
                     self.op("sub x10, x9, #1");
                     self.constant(11, 0x7ffffffe);
@@ -265,7 +303,11 @@ pub(super) fn lower(p: &Program) -> Result<Object> {
             obj.text.push_str(&format!(
                 ".section .text.{sec},\"ax\",%progbits\n.global {name}\n{name}:\n"
             ));
-            let trap = "failed".into();
+            let trap = if sec == "kernel" {
+                "failed".into()
+            } else {
+                format!(".Ltrap_{sec}")
+            };
             Lower {
                 obj: &mut obj,
                 p: &p.platform,
@@ -278,6 +320,20 @@ pub(super) fn lower(p: &Program) -> Result<Object> {
     }
     if obj.symbols["_start"].1 != 0 {
         return Err("entry must start the kernel section".into());
+    }
+    for (sec, n) in &mut obj.sections {
+        if sec != "kernel" {
+            obj.text.push_str(&format!(
+                ".section .text.{sec},\"ax\",%progbits\n.Ltrap_{sec}:\n    brk #0\n"
+            ));
+            obj.lines.push((
+                sec.clone(),
+                String::new(),
+                format!("{sec} bounds violation"),
+                "brk #0".into(),
+            ));
+            *n += 4;
+        }
     }
     if !obj.vectors.is_empty() {
         obj.text.push_str(".section .vectors,\"ax\",%progbits\n");

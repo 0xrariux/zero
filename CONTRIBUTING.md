@@ -25,6 +25,7 @@ sh scripts/views.sh quick
 sh scripts/regions.sh quick
 sh scripts/modules.sh quick
 python3 -B tests/system_profile.py
+python3 -B tests/domains.py
 ```
 
 Run the [native example](docs/rust.md) on Apple silicon. For changes to
@@ -39,7 +40,9 @@ See the [timing notes](docs/performance.md) for the earlier SIMD experiment.
 
 For the [timer](docs/timer.md), run `sh scripts/irq.sh` and
 `sh scripts/tick.sh test`. On Apple silicon with the Linux test kernel
-configured, `sh scripts/alpha3.sh` includes the earlier suites as well.
+configured, `sh scripts/alpha4.sh` includes the earlier suites and the full
+[EL0 checks](docs/kernel.md). For a service change, follow the
+[replacement procedure](docs/services.md).
 Include the ELF digest and distinguish observations from static claims.
 
 ## Dependencies and licensing

@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-3.0-only
+system fn begin kernel {
+    put(state, 14, 2)
+    put(backing, 1, get(input, 0))
+    goto translate
+}
+system fn ready kernel {
+    put(contexts, 31, 0x41021000)
+    put(contexts, 32, 0x41000000)
+    put(contexts, 95, 0x41021000)
+    put(contexts, 96, 0x41001000)
+    goto select
+}
+system fn tick kernel {
+    goto failed
+}
+system fn exception kernel {
+    locals kind
+    kind = get(frame, 34) >> 26
+    if kind == 21 goto store
+    if get(state, 0) != 0 goto failed
+    if kind == 32 goto restart
+    if kind == 36 goto skip
+    if kind != 7 goto failed
+skip:
+    put(frame, 32, get(frame, 32) + 4)
+    goto return_user
+restart:
+    put(frame, 32, 0x41000000)
+    goto store
+}
+system fn schedule kernel {
+    put(state, 0, get(state, 0) ^ 1)
+    put(state, 4, get(state, 4) + 1)
+    if get(state, 4) >= 8 goto leave
+    goto select
+}
+system fn client_a a {
+    put(local, 0, get(local, 0) + 11)
+    probe(0x41030000, read)
+    probe(0x40200000, read)
+    probe(0x42000000, read)
+    probe(0x41000000, write)
+    fp_probe()
+    if get(local, 1) == 0 goto nx
+    probe(0x42010000, read)
+    probe(0x40700000, read)
+    probe(0x09000000, read)
+nx:
+    probe(0x41010000, execute)
+    goto client_a
+}
+system fn client_b b {
+    put(local, 0, get(local, 0) + 23)
+    put(extra, 0, get(extra, 0) + 25)
+    svc(1)
+    goto client_b
+}
+system fn start_slice kernel {
+    goto return_user
+}

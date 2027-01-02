@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Kernel state words 20..29 hold authority and in-flight metadata.
+// Pairs at 32,34,36,38,40 hold full, object, size, epoch, incarnation.
+// Bytes 512..639 hold two immutable accepted copies.
+system fn begin kernel {
+    put(state, 14, 3)
+    goto translate
+}
+system fn policy kernel {
+    put(state, 17, 1)
+    put(state, 18, 1)
+    put(state, 20, 1)
+    put(state, 21, 1)
+    put(state, 23, 1)
+    // Disjoint boot arguments for the three roles.
+    copy(input, 64, backing, 256, 64)
+    if argument(0) != 1 goto failed
+    copy(input, 128, backing, 320, 64)
+    if argument(0) != 1 goto failed
+    copy(input, 16, backing, 65536, 8)
+    if argument(0) != 1 goto failed
+    copy(input, 24, backing, 131072, 8)
+    if argument(0) != 1 goto failed
+    goto configure
+}
+system fn exception kernel {
+    locals t, call
+    t = get(state, 0)
+    call = get(frame, 34)
+    if t == 2 goto server
+    if call == 0x56000032 goto enqueue
+    if call == 0x56000033 goto await_reply
+    if call == 0x56000036 goto pass
+    if call == 0x56000039 goto exit
+    if t != 1 goto denied
+    if call == 0x56000037 goto revoke
+    if call != 0x56000038 goto failed
+    if get(state, 20) != 0 goto denied
+    if get(state, 22) != 1 goto exhausted
+    put(state, 20, 2)
+    put(state, 22, 2)
+    goto ok
+revoke:
+    if get(state, 20) == 0 goto stale
+    put(state, 22, get(state, 20))
+    put(state, 20, 0)
+    goto ok
+exhausted:
+    put(frame, 0, 9)
+    goto return_user
+pass:
+    if get(state, 16 + (t ^ 1)) != 1 goto denied
+    if get(state, 24) != 0 goto denied
+    put(contexts, (t ^ 1) * 64, get(frame, 0))
+    put(state, 16 + t, 1)
+    put(state, 16 + (t ^ 1), 0)
+    goto store
+exit:
+    if t != 0 goto denied
+    if get(state, 32) + get(state, 33) != 0 goto failed
+    put(state, 16, 2)
+    put(state, 17, 2)
+    put(state, 18, 2)
+    goto store
+server:
+    // A data abort in the receiver is terminal for this endpoint.
+    if call >> 26 == 36 goto lost
+    if call == 0x56000034 goto deliver
+    if call == 0x56000035 goto reply
+    if call == 0x5600003a goto lost
+    // A one-shot fixture for deleting the waiter during service.
+    if call != 0x5600003b goto failed
+    if get(state, 25) != 0 goto failed
+    if get(state, 16) != 1 goto failed
+    if get(state, 24) != 2 goto failed
+    put(state, 16, 3)
+    put(state, 20, 0)
+    put(state, 22, 2)
+    goto ok
+}
+system fn enqueue kernel {
+    locals t, epoch, object, start, n, base, index, pte
+    t = get(state, 0)
+    if get(state, 23) == 0 goto offline
+    if get(frame, 0) != t goto foreign
+    epoch = get(frame, 1)
+    if epoch == 0 goto stale
+    if get(state, 20 + t) != epoch goto stale
+    object = get(frame, 2)
+    if object != t + (epoch - 1) * 2 goto denied
+    start = get(frame, 3)
+    n = get(frame, 4)
+    if n > 64 goto large
+    if start > 8192 goto range
+    if n > 8192 - start goto range
+    if get(state, 32 + t) != 0 goto full
+    base = t << 16
+    index = t * 8192 + 4112
+    pte = 0x60000042000743 + base
+    if get(tables, index) != pte goto failed
+    if get(tables, index + 1) != pte + 4096 goto failed
+    copy(backing, base + start, state, 512 + t * 64, n)
+    if argument(0) != 1 goto failed
+    put(state, 34 + t, object)
+    put(state, 36 + t, n)
+    put(state, 38 + t, epoch)
+    put(state, 40 + t, get(state, 11))
+    dsb()
+    put(state, 32 + t, 1)
+    goto ok
+foreign:
+    put(frame, 0, 1)
+    goto return_user
+large:
+    put(frame, 0, 6)
+    goto return_user
+range:
+    put(frame, 0, 7)
+    goto return_user
+full:
+    put(frame, 0, 5)
+    goto return_user
+}
+system fn await_reply kernel {
+    locals t
+    t = get(state, 0)
+    if get(state, 23) == 0 goto offline
+    if get(state, 32 + t) == 0 goto denied
+    if get(state, 24) != 0 goto failed
+    put(state, 25, t)
+    put(state, 24, 1)
+    put(state, 16 + t, 1)
+    put(state, 18, 0)
+    goto store
+}
+system fn deliver kernel {
+    locals t, n, i
+    if get(state, 24) != 1 goto failed
+    if get(tables, 20496) != 0x60000042020743 goto failed
+    t = get(state, 25)
+    n = get(state, 36 + t)
+    if n > 64 goto failed
+    i = 0
+clear:
+    put(backing, 16448 + i, 0)
+    i = i + 1
+    if i < 8 goto clear
+    copy(state, 512 + t * 64, backing, 131584, n)
+    if argument(0) != 1 goto failed
+    put(frame, 1, get(state, 34 + t))
+    put(frame, 2, n)
+    put(frame, 3, t)
+    put(state, 24, 2)
+    goto ok
+}
+system fn reply kernel {
+    locals t
+    if get(state, 24) != 2 goto failed
+    t = get(state, 25)
+    put(state, 32 + t, 0)
+    put(state, 24, 0)
+    if get(state, 16 + t) != 1 goto dropped
+    if t == 1 goto respond
+    if get(state, 40) != get(state, 11) goto dropped
+respond:
+    put(contexts, t * 64, get(frame, 0))
+    put(contexts, t * 64 + 1, get(frame, 1))
+    put(state, 16 + t, 0)
+    put(state, 18, 1)
+    put(state, 28, get(state, 28) + 1)
+    goto store
+dropped:
+    if t != 0 goto failed
+    if get(state, 16) != 3 goto failed
+    put(state, 27, get(state, 27) + 1)
+    put(state, 18, 2)
+    put(state, 23, 0)
+    goto restart_a
+}
+system fn lost kernel {
+    if get(state, 24) != 2 goto failed
+    put(state, 23, 0)
+    put(state, 24, 0)
+    put(state, 32, 0)
+    put(state, 33, 0)
+    put(contexts, get(state, 25) * 64, 8)
+    put(state, 16 + get(state, 25), 0)
+    put(state, 18, 2)
+    goto store
+}
+system fn offline kernel {
+    put(frame, 0, 8)
+    goto return_user
+}
+system fn stale kernel {
+    put(frame, 0, 2)
+    goto return_user
+}
+system fn denied kernel {
+    put(frame, 0, 3)
+    goto return_user
+}
+system fn ok kernel {
+    put(frame, 0, 0)
+    goto return_user
+}
+system fn idle kernel {
+    if get(state, 16) != 2 goto failed
+    if get(state, 17) != 2 goto failed
+    if get(state, 18) != 2 goto failed
+    if get(state, 24) != 0 goto failed
+    goto leave
+}

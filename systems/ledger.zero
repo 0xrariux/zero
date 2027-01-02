@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// One value per object. Only this task can modify the records.
+system fn ledger service {
+    locals object, value, n
+next:
+    svc(52)
+    if get(local, 0) == 1 goto lost
+    if get(local, 0) == 2 goto remove
+    object = argument(1)
+    if object > 2 goto broken
+    if argument(2) != 8 goto broken
+    value = get(local, 64)
+    put(local, 128 + object, value)
+    n = get(local, 1)
+    if n > 2 goto broken
+    put(local, 2 + n, object)
+    put(local, 1, n + 1)
+    invoke(53, 0, value, 0, 0, 0)
+    goto next
+lost:
+    svc(58)
+    goto broken
+remove:
+    svc(59)
+    invoke(53, 99, 123, 0, 0, 0)
+broken:
+    svc(99)
+    goto broken
+}

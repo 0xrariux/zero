@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Conditional CFG analysis on PT_LOAD bytes after relocation and provenance checks.
-//! Only entry, tails, the verified leaf and two canonical EL1h entries are supported.
+//! Only entry, tails, the verified leaf and canonical EL1h or lower AArch64 entries are supported.
 use super::*;
 use build::branch;
 
@@ -135,9 +135,16 @@ pub(super) fn verify(p: &Program, obj: &emit::Object, raw: &[u8]) -> Result<Valu
     let base = p.platform.area("kernel").0;
     let (bottom, len) = p.platform.area("stack");
     let top = bottom + len;
+    let users = p.users();
+    let kernel: Vec<_> = obj
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.0 == "kernel")
+        .collect();
     let c = Code { base, raw, obj };
     require(
-        raw.len() == obj.lines.len() * 4 && top.is_multiple_of(16384),
+        raw.len() == kernel.len() * 4 && top.is_multiple_of(16384),
         "unsupported stack layout",
     )?;
     let lo = c.word(base)?;
@@ -173,8 +180,18 @@ pub(super) fn verify(p: &Program, obj: &emit::Object, raw: &[u8]) -> Result<Valu
         for (i, key) in obj.vectors.iter().enumerate() {
             let pc = c.symbol(key);
             entries.insert(key, pc);
-            if i != 4 && i != 5 {
+            // EL1h faults while servicing EL0 terminate without touching SP.
+            // Only exceptions from lower AArch64 can allocate a frame here.
+            let sync = if users { 8 } else { 4 };
+            if i != sync && i != sync + 1 {
                 require(key == "failed", "unmodeled vector")?;
+                continue;
+            }
+            if users && i == 9 && c.word(pc)? >> 26 == 5 {
+                require(
+                    branch(pc, c.word(pc)?) == c.symbol("failed"),
+                    "invalid terminal IRQ vector",
+                )?;
                 continue;
             }
             let at = if i == 4 { c.guard(pc)? } else { pc };
@@ -201,9 +218,9 @@ pub(super) fn verify(p: &Program, obj: &emit::Object, raw: &[u8]) -> Result<Valu
         }
         let pc = s.pc;
         let w = c.word(pc)?;
-        let (_, _, loc, op) = &obj.lines[c.index(pc)?];
+        let (index, (_, _, loc, op)) = kernel[c.index(pc)?];
         require(
-            s.depth != 0 || !obj.frame_reads.contains(&c.index(pc)?),
+            s.depth != 0 || !obj.frame_reads.contains(&index),
             "frame read without live capture",
         )?;
         if !s.masked {
@@ -215,8 +232,33 @@ pub(super) fn verify(p: &Program, obj: &emit::Object, raw: &[u8]) -> Result<Valu
         }
         if op == "ldr x9, [sp, #248]" {
             let (_, n) = c.context(pc, false)?;
-            require(s.masked && s.depth == n, "unbalanced exception return")?;
+            require(
+                s.masked && s.depth == n && s.vbar && s.integer,
+                "unbalanced exception return",
+            )?;
             returns.insert(pc);
+            continue;
+        }
+        // Decode a single unshifted SP adjustment at EL0 setup or teardown.
+        if users && matches!(w & 0xffc003ff, 0xd10003ff | 0x910003ff) {
+            require(
+                u64::from((w >> 10) & 4095) == FRAME,
+                "wrong dispatch frame size",
+            )?;
+            require(
+                s.masked && s.vbar && s.integer,
+                "frame transition without protected state",
+            )?;
+            if w >> 30 & 1 == 1 {
+                require(s.depth == 0, "live frame at initial dispatch")?;
+                s.depth = FRAME;
+                peak = peak.max(s.depth);
+            } else {
+                require(s.depth == FRAME, "release without a live frame")?;
+                s.depth = 0;
+            }
+            s.pc += 4;
+            pending.push(s);
             continue;
         }
         if op.contains("sp,")
@@ -237,7 +279,7 @@ pub(super) fn verify(p: &Program, obj: &emit::Object, raw: &[u8]) -> Result<Valu
             "msr CPACR_EL1, x9" => s.integer = true,
             "msr DAIFClr, #2" | "msr DAIFSet, #2" => {
                 require(
-                    s.depth == 0 && matches!(w, 0xd50342ff | 0xd50342df),
+                    !users && s.depth == 0 && matches!(w, 0xd50342ff | 0xd50342df),
                     "mask change in handler",
                 )?;
                 s.masked = w == 0xd50342df;
@@ -251,7 +293,7 @@ pub(super) fn verify(p: &Program, obj: &emit::Object, raw: &[u8]) -> Result<Valu
             }
             _ if op.starts_with("svc ") => {
                 require(
-                    table && s.vbar && s.integer && s.masked,
+                    !users && table && s.vbar && s.integer && s.masked,
                     "unprotected synchronous call",
                 )?;
                 if s.depth != 0 {
@@ -290,7 +332,8 @@ pub(super) fn verify(p: &Program, obj: &emit::Object, raw: &[u8]) -> Result<Valu
         "bound":peak,"reserved":p.manifest.stack_bytes,"alignment":16,"top":top,
         "asynchronous":entries,"capture":captures,"resume":returns,
         "irq_eligible":eligible,"calls_and_live_bytes":calls,"nested_terminal":nested,
-        "nesting":if table {"Live frame redirects synchronous faults to stackless halt. No recovery."} else {"No exception handling."},
+        "user_stack_bytes":if users {4096}else{0}, "user_sp_delta":0,
+        "nesting":if users {"Only lower AArch64 entries capture. EL1 vectors halt without stack use."}else if table {"Live frame redirects synchronous faults to stackless halt. No recovery."} else {"No exception handling."},
         "assumptions":["Single EL1h CPU, IRQ masked on entry, no FIQ, SError or debug exceptions",
             "Working vectors, guard, terminal loop and fault-free windows before allocation and after release",
             "No other stack users, valid memory, trusted integer lowering and verified stackless copy"]

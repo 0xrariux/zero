@@ -3,11 +3,11 @@
 
 import re
 import struct
-import sys
-
-from profile_data import MAP, SRC, ROOT, require
 import subprocess
+import sys
 from types import SimpleNamespace
+
+from profile_data import MAP, ROOT, SRC, require
 
 sys.path.insert(0, str(ROOT / "examples/modules"))
 from build import ZERO, load, save, sha
@@ -115,13 +115,14 @@ def audit(raw, comp, sizes, obj, provider):
                 (w >> 15 & 127) * 8,
                 w >> 22 & 1,
             ) == (r, s, 31, slot, int(m == "ldp"))
-        if m in ("isb", "dsb", "eret", "wfi"):
+        if m in ("isb", "dsb", "eret", "tlbi", "wfi"):
             assert (
                 w
                 == dict(
                     isb=0xD5033FDF,
                     dsb=0xD5033F9F,
                     eret=0xD69F03E0,
+                    tlbi=0xD508871F,
                     wfi=0xD503207F,
                 )[m]
             )
@@ -186,6 +187,12 @@ def build(stage, out, manifest=None):
         return audit(v, c, sizes, obj, provider)
 
     sources = check(raw)
+    headers = section_headers(raw)
+    if c.vectors:
+        assert headers[".vectors"][1][8] == 2048
+    for role in ("a", "b", "service"):
+        if role in sizes:
+            assert headers["." + role][1][8] == 4, role
     spans = load(out / "origins.json")
     assert sha(out / "origins.json") == record["origins"]
     # Cover every loaded byte exactly once, including NOLOAD and vector padding.
@@ -218,6 +225,10 @@ def build(stage, out, manifest=None):
             line.split("\t", 1)[-1].split("//")[0]
             for line in dis.splitlines()
             if re.match(r"^\s*[0-9a-f]+:", line)
+            and not (
+                re.search(r"\bfmov\s+d0,\s*xzr", line)
+                and sources[hex(int(line.split(":")[0], 16))][1] == "fmov d0, xzr"
+            )
         ),
     )
     details = {
@@ -239,7 +250,7 @@ def build(stage, out, manifest=None):
     )
     # No mutant ever reaches the loader.
     text_pos = struct.unpack_from("<Q", raw, 72)[0]
-    for op in ["isb", "str w9", "ldp", "msr", "bl", "eret", "dsb"]:
+    for op in ["isb", "str w9", "ldp", "msr", "bl", "eret", "dsb", "tlbi"]:
         for pc, (_, line, _) in sources.items():
             if line.split()[0] == op or line.startswith(op + " "):
                 pos = text_pos + int(pc, 0) - MAP["kernel"][0]

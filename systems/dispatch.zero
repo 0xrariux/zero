@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-only
+vectors failed failed failed failed failed failed failed failed trap tick failed failed failed failed failed failed
+system fn trap kernel {
+    locals n
+    capture()
+    if get(frame, 33) & 15 != 0 goto failed
+    n = get(state, 3)
+    if n >= 384 goto failed
+    put(state, 5120 + n * 6, get(state, 0))
+    put(state, 5121 + n * 6, get(frame, 34))
+    put(state, 5122 + n * 6, get(frame, 35))
+    put(state, 5123 + n * 6, get(frame, 32))
+    put(state, 5124 + n * 6, get(frame, 33))
+    put(state, 5125 + n * 6, get(frame, 31))
+    put(state, 3, n + 1)
+    goto exception
+}
+system fn store kernel {
+    locals base, i
+    base = get(state, 0) * 64
+    i = 0
+save:
+    put(contexts, base + i, get(frame, i))
+    i = i + 1
+    if i < 36 goto save
+    goto schedule
+}
+system fn select kernel {
+    locals task, i, root
+    task = get(state, 0)
+    if task >= get(state, 14) goto failed
+    root = 0x40700000 + (task << 16)
+    dsb()
+    set_sys(TTBR0_EL1, root)
+    isb()
+    invalidate()
+    dsb()
+    isb()
+    if sys(TTBR0_EL1) != root goto failed
+    i = 0
+load:
+    put(frame, i, get(contexts, task * 64 + i))
+    i = i + 1
+    if i < 36 goto load
+    goto start_slice
+}
+system fn return_user kernel {
+    resume()
+}
+system fn leave kernel {
+    set_sys(CNTP_CTL_EL0, 0)
+    isb()
+    release_frame()
+    goto finished
+}
