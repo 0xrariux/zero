@@ -79,10 +79,14 @@ def observe(sock, vm, mem, folder, image, mode=True):
         r = advance("c")
         pc = r[32]
         kind = stops[pc]
-        if kind == "wfi":
-            assert pc < 0x40200000 + sym["failed"][1] and not pending
-            break
         s = struct.unpack("<32Q", mem("live.state", 0x40500000, 256))
+        if kind == "wfi":
+            assert pc < 0x40200000 + sym["failed"][1] and not pending, (
+                f"halt at {pc:#x}, IRQs {s[2]}, synchronous exceptions {s[3]}, "
+                f"pending tasks {sorted(pending)}, service stores "
+                f"{sum(row['stop'] == 'store' for row in log)}"
+            )
+            break
         who, count = s[0], s[14]
         ready = s[16 : 16 + count]
         assert count in (2, 3) and who < count

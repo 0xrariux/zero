@@ -62,8 +62,12 @@ fn script(p: &Platform, sizes: &Map<String, u64>) -> Result<(String, Vec<String>
             "vectors" | "rodata" | "data" | "bss" => format!("*(.{s})"),
             _ => format!("*(.text.{s})"),
         };
-        // The entire vector table has one alignment, independent of the assembler.
-        let align = if s == "vectors" { " ALIGN(2048)" } else { "" };
+        // Assemblers disagree on the default alignment of custom code sections.
+        let align = match s.as_str() {
+            "vectors" => " ALIGN(2048)",
+            "a" | "b" | "service" => " ALIGN(4)",
+            _ => "",
+        };
         sections.push_str(&format!(".{s} {start:#x} :{align} {{ {pattern} }} :{s}\n"));
     }
     Ok((

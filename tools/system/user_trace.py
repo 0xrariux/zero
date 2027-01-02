@@ -7,7 +7,20 @@ from events import words
 from link import load, rejects, save, sha
 
 
+IRQ_START = 128
+IRQ_LIMIT = 640
+
+
+def interrupts(state):
+    """EL0 profiles reserve four words per IRQ before the document log."""
+    assert 0 <= state[2] <= IRQ_LIMIT
+    end = IRQ_START + 4 * state[2]
+    assert not any(state[end : IRQ_START + 4 * IRQ_LIMIT])
+    return [state[j : j + 4] for j in range(IRQ_START, end, 4)]
+
+
 def records(trace, state, traps, code):
+    samples = interrupts(state)
     assert trace.endswith("\n")
     lines = trace.splitlines()
     result = []
@@ -55,8 +68,8 @@ def records(trace, state, traps, code):
         slot = 9 if irq else 8
         assert lines.pop(0) == f"...to EL1 PC {0x40210000 + 128 * slot:#x} PSTATE 0x3c5"
         if irq:
-            j = 1024 + 4 * irq_count
-            assert tuple(state[j + 1 : j + 4]) == (elr, ps, selected)
+            assert irq_count < len(samples)
+            assert tuple(samples[irq_count][1:]) == (elr, ps, selected)
             irq_count += 1
         else:
             assert sync_count < len(traps)

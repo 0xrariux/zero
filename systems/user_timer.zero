@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-only
+system fn configure kernel {
+    device32(dist_ctrl, 1)
+    device32(enable, 1073741824)
+    device32(priority, 255)
+    device32(cpu_ctrl, 1)
+    put(state, 15, sys(CNTFRQ_EL0))
+    if get(input, 0) == 0 goto run
+    set_sys(CNTP_TVAL_EL0, get(input, 0))
+    isb()
+    set_sys(CNTP_CTL_EL0, 1)
+    isb()
+    goto run
+}
+system fn tick kernel {
+    locals token, n
+    capture()
+    token = read32(ack)
+    if token != 30 goto failed
+    if sys(CNTP_CTL_EL0) & 5 != 5 goto failed
+    n = get(state, 2)
+    // EL0 trace in state words [128, 2688). Mailboxes end at word 80.
+    // The J25 document log starts at word 2700. Never wrap or drop an IRQ.
+    if n >= 640 goto failed
+    put(state, 128 + n * 4, get(frame, 19))
+    put(state, 129 + n * 4, get(frame, 32))
+    put(state, 130 + n * 4, get(frame, 33))
+    put(state, 131 + n * 4, get(state, 0))
+    dsb()
+    put(state, 2, n + 1)
+    set_sys(CNTP_TVAL_EL0, get(input, 0))
+    isb()
+    device32(end_irq, token)
+    goto interrupted
+}

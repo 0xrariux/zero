@@ -187,8 +187,12 @@ def build(stage, out, manifest=None):
         return audit(v, c, sizes, obj, provider)
 
     sources = check(raw)
+    headers = section_headers(raw)
     if c.vectors:
-        assert section_headers(raw)[".vectors"][1][8] == 2048
+        assert headers[".vectors"][1][8] == 2048
+    for role in ("a", "b", "service"):
+        if role in sizes:
+            assert headers["." + role][1][8] == 4, role
     spans = load(out / "origins.json")
     assert sha(out / "origins.json") == record["origins"]
     # Cover every loaded byte exactly once, including NOLOAD and vector padding.

@@ -72,6 +72,14 @@ randomness. As in the [timer profile](timer.md), normal runs use
 during debugger pauses. Check `args.json` for the actual options of each
 boot. Breakpoints can change the number and timing of interrupts.
 
+The [EL0 timer](../systems/user_timer.zero) reserves 640 four-word IRQ
+records in state words 128 through 2687. This includes room for interrupts
+during the live check of 260 service stores. The two mailbox copies end
+before word 80 and the document trace starts at word 2700. Each IRQ must
+match the QEMU trace and each interrupted context must be restored in the
+live check. An extra IRQ after the last slot stops the guest with an error.
+The earlier [EL1 timer](../systems/timer.zero) retains its 384-entry log.
+
 | Role | Entry and RX page | TTBR0 root | Private RW physical base | Stack physical page | Channels |
 | --- | --- | --- | --- | --- | --- |
 | A | `41000000` | `40700000` | `42000000` | `42002000` | slot 0, peer B |

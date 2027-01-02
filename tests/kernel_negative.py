@@ -16,9 +16,22 @@ import switches
 from lab import checked
 from link import build, load, rejects, sha
 from receipt import reopen, seal
+from user_trace import interrupts
 
 
 def test():
+    # The EL0 trace crosses the old EL1 limit without overwriting documents.
+    state = [0] * 8192
+    state[2] = 640
+    state[79] = state[2700] = 1
+    state[2684:2688] = [9, 0x41000000, 0, 1]
+    samples = interrupts(state)
+    assert len(samples) == 640 and samples[-1] == [9, 0x41000000, 0, 1]
+    state[2] = 639
+    rejects(lambda: interrupts(state))
+    state[2] = 641
+    rejects(lambda: interrupts(state))
+
     out = Path(tempfile.mkdtemp(dir=ROOT / "target", prefix="negative-"))
     print("Negative tests", out)
     sources = out / "systems"

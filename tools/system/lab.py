@@ -10,6 +10,7 @@ import mmu
 from events import words
 from link import ROOT, build, load, save, sha
 from machine import run
+from user_trace import interrupts
 
 if not __debug__:
     raise SystemExit("Enable assertions")
@@ -41,7 +42,7 @@ def calculation(folder, program, period, live):
         71 + sum(range(24000)),
     )
     assert (a[1535], a[8192 + 1535]) == (0x101010105555AAAA, 0x1234FEDC43210000)
-    pairs = [(s[j + 3], s[j]) for j in range(1024, 1024 + s[2] * 4, 4)]
+    pairs = [(task, count) for count, _, _, task in interrupts(s)]
     if not period:
         assert not pairs and traps[0][:2] == (0, 0x92000007)
     else:

@@ -5,6 +5,7 @@ import random
 import struct
 
 from link import rejects, save
+from user_trace import interrupts
 
 
 def inputs(ticks):
@@ -150,7 +151,7 @@ def check(config, folder, ram, s, traps):
     if config[1] == 2:
         assert traps[0][:2] == (1, 0x56000010)
     else:
-        assert [s[1027], s[1031]] == [0, 1]
+        assert [row[3] for row in interrupts(s)[:2]] == [0, 1]
     live = folder / "switches.json"
     if live.exists():
         from link import load

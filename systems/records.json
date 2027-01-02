@@ -68,7 +68,7 @@
       "write:contexts",
       "write:state"
     ],
-    "timer": [
+    "user_timer": [
       "capture",
       "dsb",
       "isb",
@@ -126,7 +126,7 @@
     "translation",
     "dispatch",
     "rotation",
-    "timer",
+    "user_timer",
     "rpc",
     "callers",
     "records"
