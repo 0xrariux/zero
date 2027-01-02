@@ -13,6 +13,7 @@ from link import build, load, save, sha
 from machine import run
 from events import exceptions, records, words
 from profile_data import MAP, FRAME
+from vector_alignment import check_vector_alignment
 
 
 def boot(program, label, values, **options):
@@ -92,6 +93,7 @@ def memory(out):
 def compute(out):
     program = build(22, out / "22")
     image = program[0]
+    check_vector_alignment(image, SRC / "22.json")
     useful = set()
     expected = 17
     for i in range(12000):
@@ -177,6 +179,7 @@ def guard(out):
     save(m, cfg)
     program = build("nested", out / "nested", m)
     image = program[0]
+    check_vector_alignment(image, m)
     flow = load(image.parent / "flow.json")
     d, ram, s = boot(
         program,

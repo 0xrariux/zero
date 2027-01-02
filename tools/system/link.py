@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "examples/modules"))
 from build import ZERO, load, save, sha
 
 
-def read_sections(raw):
+def section_headers(raw):
     assert raw[:6] == b"\x7fELF\x02\x01" and raw[18:20] == b"\xb7\x00"
     (off,) = struct.unpack_from("<Q", raw, 40)
     size, n, names = struct.unpack_from("<HHH", raw, 58)
@@ -21,8 +21,15 @@ def read_sections(raw):
     rows = [struct.unpack_from("<IIQQQQIIQQ", raw, off + i * size) for i in range(n)]
     start = rows[names][4]
     return {
-        raw[start + r[0] :].split(b"\0", 1)[0].decode(): (r[3], raw[r[4] : r[4] + r[5]])
-        for r in rows
+        raw[start + r[0] :].split(b"\0", 1)[0].decode(): (off + i * size, r)
+        for i, r in enumerate(rows)
+    }
+
+
+def read_sections(raw):
+    return {
+        name: (r[3], raw[r[4] : r[4] + r[5]])
+        for name, (_, r) in section_headers(raw).items()
         if r[1] == 1
     }
 
@@ -286,5 +293,5 @@ def build(stage, out, manifest=None):
             words=len(sources) + len(provider) // 4 + len(c.vectors),
         ),
     )
-    print("audited", stage, sha(image)[:16], sizes, flush=True)
+    print("audited", stage, sha(image), sizes, flush=True)
     return image, verify

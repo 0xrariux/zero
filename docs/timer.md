@@ -114,6 +114,17 @@ permissions describe segments. There is no MMU enforcing isolation.
 | `0x40511000` | 4 KiB | Writable arena |
 | `0x40600000` | 4 KiB | Read-only input contract |
 
+The linker declares 2,048-byte alignment once for the entire `.vectors`
+output section at `0x40210000`, the address written to VBAR_EL1. The
+sixteen slots stay 128 bytes apart. The loadable segment retains its
+4 KiB alignment. The [offline check](../tests/vector_alignment.py)
+varies input alignment between 1 and 4 and compares the entire linked
+files. A change to a section header alone invalidates the old audit.
+
+The `audited` lines in the two test suites print the full ELF SHA-256
+for each named image. Compare the same sources and profile across hosts.
+Object files and audit bindings can still depend on the toolchain.
+
 ## Inspect the three experiments
 
 1. [Boot](../systems/boot.zero) sets SP before the first call, reads

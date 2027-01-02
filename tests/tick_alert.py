@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tools/system"))
 from link import build, load, save, sha
 from machine import run
 from events import words, exceptions
+from vector_alignment import check_vector_alignment
 
 CASES = {
     "history": ([0, 7, 0, 8, 8, 8, 8, 7, 0, 0, 8, 8, 8], (6, 13)),
@@ -154,6 +155,8 @@ def main(args):
         trial(program, "custom", CASES["history"][0], 2500, capacity=13, compare=False)
         return
     assert args in (["demo"], ["test"])
+    if args == ["test"]:
+        check_vector_alignment(program[0], ROOT / "systems/tick_alert.json")
     for name, (samples, expected) in CASES.items():
         assert reference(samples)[0] == expected
         for period in [2500, 4201] if args == ["test"] else [2500]:
